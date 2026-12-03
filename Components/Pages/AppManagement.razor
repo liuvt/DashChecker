@@ -14,8 +14,17 @@
     <section class="page-header compact-page-header">
         <div>
             <div class="eyebrow">DASHCHECKER • QUẢN LÝ APP</div>
-            <h1>@Definition.Title</h1>
-            <p>Current là vùng chỉnh sửa trực tiếp. Thêm / Sửa / Xóa tại đây; bấm <strong>Lưu vào Kho</strong> để chốt riêng dữ liệu của @Definition.Title hoặc đồng bộ với <strong>Ali &amp; Google Sheet</strong>.</p>
+            <div class="title-with-help">
+                <h1>@Definition.Title</h1>
+                <HelpInfoButton Title="@($"Hướng dẫn — {Definition.Title}")"
+                                Summary="Quản lý và đối soát dữ liệu trực tiếp trên bảng Current và Kho lưu trữ SQLite theo từng khu vực."
+                                Items="@(new[]
+                                {
+                                    "Current là vùng chỉnh sửa trực tiếp: hỗ trợ Thêm, Sửa, Xóa từng dòng như bảng tính.",
+                                    "Bấm 'Lưu vào Kho' để chốt dữ liệu Current vào Kho lưu trữ lịch sử của khu vực đang chọn.",
+                                    "Với các bảng tích hợp Ali / CheckerGSM, dữ liệu đồng bộ được lưu trực tiếp vào Database SQLite cục bộ."
+                                })" />
+            </div>
         </div>
         @if (Session.Area is not null)
         {
@@ -35,11 +44,15 @@
     }
     else
     {
+        @if (SupportsGsmIntegration)
+        {
+            <GsmIntegrationPanel ActiveModuleKey="@Definition.Key" OnLocalDataSynced="() => LoadAsync(1)" />
+        }
+
         <section class="data-card">
             <div class="data-toolbar">
                 <div>
                     <h2>@Session.Area.AreaName · @Definition.Title</h2>
-                    <p>Mỗi bảng App có Current và Kho độc lập theo khu vực.</p>
                 </div>
                 <div class="toolbar-actions">
                     @if (_activeTab == "current")
@@ -194,6 +207,7 @@
 
     private bool SupportsAliIntegration => Definition.Key is "Ali" or "customer-app" or "customer-promo" or "vnpay" or "xanh-sm";
     private bool SupportsAliGoogleSheet => Definition.Key is "Ali" or "customer-app" or "customer-promo" or "vnpay" or "xanh-sm";
+    private bool SupportsGsmIntegration => Definition.Key is "xanh-sm" or "gsm-orders" or "gsm-cancel-orders" or "gsm-transactions";
 
     protected override void OnInitialized()
     {

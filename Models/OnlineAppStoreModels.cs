@@ -1,4 +1,5 @@
 using System.Globalization;
+using DashChecker.Extensions;
 using DashChecker.Services;
 
 namespace DashChecker.Models;
@@ -43,7 +44,33 @@ public sealed record OnlineVehicleStoredRow(
 public sealed record AppTripStoredRow(
     OnlineTripInfo Trip,
     DateTime CreatedAt,
-    DateTime? SavedAt);
+    DateTime? SavedAt)
+{
+    /// <summary>
+    /// Map đúng 16 cột A..P khi đẩy Báo cáo cuốc khách vào Google Sheet từ ô A2:
+    /// A: Số tài | B: Biển số | C: App User | D: Bắt đầu | E: Kết thúc | F: KM khách | G: KM rỗng | H: Tổng KM
+    /// I: Chờ (phút) | J: Phí chờ | K: Cước | L: Thực thu | M: Trip ID | N: Điểm đầu | O: Điểm cuối | P: Thời gian tạo
+    /// </summary>
+    public IReadOnlyList<object?> ToGoogleSheetValues() => new object?[]
+    {
+        Trip.VehicleNo,
+        Trip.PlateNo,
+        Trip.UserName,
+        Trip.PickupDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture),
+        Trip.DropOffDate?.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture) ?? string.Empty,
+        Math.Round(Trip.Km, 2, MidpointRounding.AwayFromZero).ltvFormatKm(),
+        Math.Round(Trip.EmptyKm, 2, MidpointRounding.AwayFromZero).ltvFormatKm(),
+        Math.Round(Trip.TotalKm, 2, MidpointRounding.AwayFromZero).ltvFormatKm(),
+        Math.Round(Trip.WaitTimeMinutes, 2, MidpointRounding.AwayFromZero).ltvFormatKm(),
+        Trip.WaitCharge,
+        Trip.Charge,
+        Trip.RealCharge,
+        Trip.TripId,
+        Trip.FromPlaceName,
+        Trip.ToPlaceName,
+        CreatedAt.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture)
+    };
+}
 
 public sealed record OnlineVehicleSnapshot(
     string AreaCode,

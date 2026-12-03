@@ -277,7 +277,7 @@ public sealed class TaxiTripStoreService
             used.Add(candidate.index);
             row.AppUserName = candidate.trip.UserName;
             row.AppVehicleNo = candidate.trip.VehicleNo;
-            row.AppVehicleCode = candidate.trip.VehicleCode;
+            row.AppVehicleCode = string.Empty;
             row.AppTripId = candidate.trip.TripId;
             row.AppMatchStatus = $"Khớp Online App ±{candidate.Difference.TotalSeconds:N0}s";
             matched++;

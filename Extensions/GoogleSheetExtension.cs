@@ -151,19 +151,27 @@ public static class GoogleSheetExtension
     }
 
     /// <summary>
-    /// Thêm dữ liệu mới vào cuối bảng.
+    /// Thêm/dán dữ liệu mới vào bảng từ vùng chỉ định.
+    /// Mặc định (clearFromStartRowBeforePaste = true) sẽ xóa toàn bộ dữ liệu Google Sheet từ dòng bắt đầu được dán trở xuống trước khi dán.
     /// </summary>
     public static async Task ltvAppendSheetValuesAsync(
         this SheetsService service,
         string spreadsheetId,
         string range,
         ValueRange valueRange,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool clearFromStartRowBeforePaste = true)
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(valueRange);
         ArgumentException.ThrowIfNullOrWhiteSpace(spreadsheetId);
         ArgumentException.ThrowIfNullOrWhiteSpace(range);
+
+        if (clearFromStartRowBeforePaste)
+        {
+            var clearRange = BuildClearFromStartRowRange(range);
+            await service.ltvClearSheetValuesAsync(spreadsheetId, clearRange, cancellationToken);
+        }
 
         var appendRequest = service.Spreadsheets.Values.Append(valueRange, spreadsheetId, range);
         appendRequest.ValueInputOption = SpreadsheetsResource.ValuesResource.AppendRequest.ValueInputOptionEnum.USERENTERED;
@@ -172,7 +180,8 @@ public static class GoogleSheetExtension
     }
 
     /// <summary>
-    /// Thêm dữ liệu mới vào cuối bảng và trả về số dòng vừa được thêm theo kiểu 1-based của giao diện Sheets.
+    /// Thêm/dán dữ liệu mới vào bảng và trả về số dòng vừa được thêm theo kiểu 1-based của giao diện Sheets.
+    /// Mặc định (clearFromStartRowBeforePaste = true) sẽ xóa toàn bộ dữ liệu Google Sheet từ dòng bắt đầu được dán trở xuống trước khi dán.
     /// Trả về 0 nếu Google không trả UpdatedRange.
     /// </summary>
     public static async Task<int> ltvAppendSheetValuesAndGetRowAsync(
@@ -180,10 +189,17 @@ public static class GoogleSheetExtension
         string spreadsheetId,
         string range,
         ValueRange valueRange,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool clearFromStartRowBeforePaste = true)
     {
         ArgumentNullException.ThrowIfNull(service);
         ArgumentNullException.ThrowIfNull(valueRange);
+
+        if (clearFromStartRowBeforePaste)
+        {
+            var clearRange = BuildClearFromStartRowRange(range);
+            await service.ltvClearSheetValuesAsync(spreadsheetId, clearRange, cancellationToken);
+        }
 
         var appendRequest = service.Spreadsheets.Values.Append(valueRange, spreadsheetId, range);
         appendRequest.ValueInputOption = SpreadsheetsResource.ValuesResource.AppendRequest.ValueInputOptionEnum.USERENTERED;
@@ -191,6 +207,30 @@ public static class GoogleSheetExtension
 
         var response = await appendRequest.ExecuteAsync(cancellationToken);
         return ltvGetRowNumberFromUpdatedRange(response.Updates?.UpdatedRange);
+    }
+
+    /// <summary>
+    /// Chuyển một A1 range (ví dụ "'Sheet'!A2:J150" hoặc "'Sheet'!A2:J") thành vùng xóa từ dòng bắt đầu đến cuối bảng ("'Sheet'!A2:J").
+    /// </summary>
+    public static string BuildClearFromStartRowRange(string range)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(range);
+        var trimmed = range.Trim();
+        var bangIndex = trimmed.LastIndexOf('!');
+        var sheetPrefix = bangIndex >= 0 ? trimmed[..(bangIndex + 1)] : string.Empty;
+        var a1Part = bangIndex >= 0 ? trimmed[(bangIndex + 1)..] : trimmed;
+
+        var match = Regex.Match(a1Part, @"^(?<startCol>[A-Za-z]+)(?<startRow>\d+)(?::(?<endCol>[A-Za-z]+)(?<endRow>\d+)?)?$");
+        if (!match.Success)
+            return trimmed;
+
+        var startCol = match.Groups["startCol"].Value.ToUpperInvariant();
+        var startRow = match.Groups["startRow"].Value;
+        var endCol = match.Groups["endCol"].Success && !string.IsNullOrWhiteSpace(match.Groups["endCol"].Value)
+            ? match.Groups["endCol"].Value.ToUpperInvariant()
+            : "Z";
+
+        return $"{sheetPrefix}{startCol}{startRow}:{endCol}";
     }
 
     #endregion

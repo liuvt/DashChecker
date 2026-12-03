@@ -3,6 +3,7 @@
 @using DashChecker.Services
 @inject AppSessionService Session
 @inject AliWorkerService AliWorker
+@inject GsmService Gsm
 @implements IDisposable
 
 <PageTitle>DashChecker - Quản lý App</PageTitle>
@@ -10,14 +11,27 @@
 <div class="page-shell app-management-home">
     <section class="page-header compact-page-header">
         <div>
-            <div class="eyebrow">DASHCHECKER • ĐỐI SOÁT ỨNG DỤNG &amp; ALI</div>
-            <h1>Quản lý App</h1>
-            <p>Chọn phân hệ dữ liệu cần thao tác. Tích hợp <strong>Ali (admin.nhaxeviet.vn)</strong> hỗ trợ chạy hẹn giờ tự động, tìm kiếm dữ liệu 9 tỉnh và ghi vào Google Sheet.</p>
+            <div class="eyebrow">DASHCHECKER • ĐỐI SOÁT ỨNG DỤNG &amp; ALI · CHECKERGSM</div>
+            <div class="title-with-help">
+                <h1>Quản lý App</h1>
+                <HelpInfoButton Title="Hướng dẫn — Quản lý Đối soát App"
+                                Summary="Chọn phân hệ dữ liệu cần thao tác để tra cứu, đồng bộ SQLite cục bộ hoặc xuất Google Sheet."
+                                Items="@(new[]
+                                {
+                                    "Tích hợp Ali (admin.nhaxeviet.vn): hỗ trợ chạy hẹn giờ tự động 1 lần/ngày, tìm kiếm dữ liệu 9 tỉnh và ghi vào Google Sheet.",
+                                    "Tích hợp CheckerGSM (Xanh SM Admin): lấy Transactions (Tip), Orders (Đơn hoàn thành), CancelOrders (Đơn hủy) tối đa 30 ngày và lưu trực tiếp vào SQLite cục bộ.",
+                                    "Mỗi phân hệ đều có bảng Current (chỉnh sửa trực tiếp) và Kho lưu trữ lịch sử theo khu vực."
+                                })" />
+            </div>
         </div>
         <div class="header-badges">
             <span class="ali-worker-pill @(AliWorker.IsRunning ? "running" : "stopped")">
                 <span class="status-dot @(AliWorker.IsRunning ? "pulse" : "")"></span>
                 Hẹn giờ Ali: @(AliWorker.IsRunning ? "ĐANG CHẠY" : "ĐANG DỪNG")
+            </span>
+            <span class="ali-worker-pill @(Gsm.IsConnected ? "running" : "stopped")">
+                <span class="status-dot @(Gsm.IsConnected ? "pulse" : "")"></span>
+                CheckerGSM: @(Gsm.IsConnected ? "CONNECTED" : "CONFIG READY")
             </span>
             @if (Session.Area is not null)
             {
@@ -29,7 +43,9 @@
     <section class="app-module-grid">
         @foreach (var module in AppModuleDefinition.All.Values)
         {
-            var cardClass = module.Key == "ali" ? "app-module-card featured-module-card" : "app-module-card";
+            var cardClass = module.Key is "ali" or "gsm-orders" or "gsm-cancel-orders" or "gsm-transactions"
+                ? "app-module-card featured-module-card"
+                : "app-module-card";
             <NavLink class="@cardClass" href="@($"/app-management/{module.Key}")">
                 <div class="app-module-icon @($"icon-{module.Key}")">@ModuleIcon(module.Key)</div>
                 <div>
@@ -46,6 +62,7 @@
     protected override void OnInitialized()
     {
         AliWorker.StatusChanged += OnWorkerChanged;
+        Gsm.AuthChanged += OnWorkerChanged;
     }
 
     private void OnWorkerChanged() => _ = InvokeAsync(StateHasChanged);
@@ -57,6 +74,9 @@
         "customer-promo" => "%",
         "customer-app" => "KH",
         "xanh-sm" => "SM",
+        "gsm-orders" => "GO",
+        "gsm-cancel-orders" => "GC",
+        "gsm-transactions" => "GT",
         "contracts" => "HĐ",
         _ => "▦"
     };
@@ -67,9 +87,16 @@
         "customer-app" => $"{module.Columns.Count} cột · Tích hợp Ali Search & Google Sheet (APP KHÁCH HÀNG)",
         "customer-promo" => $"{module.Columns.Count} cột · Tích hợp Ali & Google Sheet (KHUYẾN MÃI)",
         "vnpay" => $"{module.Columns.Count} cột · Tích hợp Ali & Google Sheet (ĐỐI TÁC VNPAY)",
-        "xanh-sm" => $"{module.Columns.Count} cột · Tích hợp Ali & Google Sheet (ĐỐI TÁC GSM)",
+        "xanh-sm" => $"{module.Columns.Count} cột · Tích hợp CheckerGSM & Ali · Lưu SQLite cục bộ",
+        "gsm-orders" => $"{module.Columns.Count} cột · CheckerGSM Đơn hoàn thành (Lưu bảng SQLite GsmOrders · Tối đa 30 ngày)",
+        "gsm-cancel-orders" => $"{module.Columns.Count} cột · CheckerGSM Đơn hủy (Lưu bảng SQLite GsmCancelOrders · Tối đa 30 ngày)",
+        "gsm-transactions" => $"{module.Columns.Count} cột · CheckerGSM Giao dịch Tip (Lưu bảng SQLite GsmTransactions · Tối đa 30 ngày)",
         _ => $"{module.Columns.Count} cột dữ liệu · Bảng tính Current & Kho lưu trữ"
     };
 
-    public void Dispose() => AliWorker.StatusChanged -= OnWorkerChanged;
+    public void Dispose()
+    {
+        AliWorker.StatusChanged -= OnWorkerChanged;
+        Gsm.AuthChanged -= OnWorkerChanged;
+    }
 }

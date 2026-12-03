@@ -3,6 +3,7 @@
 @inject SkySoftLinkService LinkService
 @inject AliService Ali
 @inject AliWorkerService AliWorker
+@inject GsmService Gsm
 @inject AppSessionService Session
 @inject NavigationManager Navigation
 @implements IDisposable
@@ -129,6 +130,45 @@
                 }
             </div>
 
+            <!-- 3. Nhóm tài khoản CheckerGSM (Xanh SM Admin) -->
+            <div class="sidebar-provider-group">
+                <div class="sidebar-provider-label">
+                    <span>GSM • XANH SM ADMIN</span>
+                    <small>@(Gsm.IsConnected ? "Connected" : "Config Ready")</small>
+                </div>
+
+                @if (Gsm.IsConnected)
+                {
+                    <button type="button"
+                            class="sidebar-connected-card ali-card"
+                            @onclick='() => Navigation.NavigateTo("/app-management/gsm-orders")'
+                            title="Đã kết nối CheckerGSM tại mục Liên kết — Bấm để mở GSM - Đơn hoàn thành">
+                        <span class="account-area-code ali-code" style="background:#059669">GSM</span>
+                        <div class="sidebar-connected-meta">
+                            <strong>@Gsm.ConnectedEmail</strong>
+                            <small>admin-api.vn.gsm-api.net</small>
+                        </div>
+                        <div class="sidebar-connected-right">
+                            <span class="status-dot pulse"></span>
+                            <span class="active-area-tag ali-tag">Đã liên kết</span>
+                        </div>
+                    </button>
+                }
+                else
+                {
+                    <button type="button"
+                            class="sidebar-connected-card"
+                            @onclick='() => Navigation.NavigateTo("/link-management")'
+                            title="Bấm để xác thực OTP hoặc dán Bearer Token cho CheckerGSM">
+                        <span class="account-area-code" style="background:#334155">GSM</span>
+                        <div class="sidebar-connected-meta">
+                            <strong>@Gsm.ConnectedEmail</strong>
+                            <small>Chưa xác thực Bearer Token</small>
+                        </div>
+                    </button>
+                }
+            </div>
+
             <NavLink class="btn sidebar-manage-links-btn" href="/link-management">
                 <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
@@ -233,6 +273,15 @@
             <NavLink href="/app-management/xanh-sm" class="side-nav-item app-nav-item">
                 <span class="nav-icon">🚕</span><span>App Xanh SM</span>
             </NavLink>
+            <NavLink href="/app-management/gsm-orders" class="side-nav-item app-nav-item">
+                <span class="nav-icon">🟢</span><span>GSM - Đơn hoàn thành</span>
+            </NavLink>
+            <NavLink href="/app-management/gsm-cancel-orders" class="side-nav-item app-nav-item">
+                <span class="nav-icon">🚫</span><span>GSM - Đơn hủy</span>
+            </NavLink>
+            <NavLink href="/app-management/gsm-transactions" class="side-nav-item app-nav-item">
+                <span class="nav-icon">💰</span><span>GSM - Giao dịch Tip</span>
+            </NavLink>
             <NavLink href="/app-management/contracts" class="side-nav-item app-nav-item">
                 <span class="nav-icon">📑</span><span>Hợp đồng</span>
             </NavLink>
@@ -277,7 +326,7 @@
     private IReadOnlyList<SkySoftLinkAccountView> _allAccounts = [];
     private IReadOnlyList<SkySoftLinkAccountView> _connectedAccounts = [];
 
-    private int TotalConnectedCount => _connectedAccounts.Count + (Ali.IsConnected ? 1 : 0);
+    private int TotalConnectedCount => _connectedAccounts.Count + (Ali.IsConnected ? 1 : 0) + (Gsm.IsConnected ? 1 : 0);
 
     private string CurrentCategory
     {
@@ -323,9 +372,11 @@
         LinkService.Changed += OnLinkChanged;
         Ali.AuthChanged += OnAliAuthChanged;
         AliWorker.StatusChanged += OnWorkerChanged;
+        Gsm.AuthChanged += OnAliAuthChanged;
         Navigation.LocationChanged += OnLocationChanged;
 
         await Ali.LoadAuthenticationAsync();
+        await Gsm.LoadOrSeedConfigAsync();
         await RefreshConnectedAccountsAsync();
     }
 
@@ -369,6 +420,7 @@
         LinkService.Changed -= OnLinkChanged;
         Ali.AuthChanged -= OnAliAuthChanged;
         AliWorker.StatusChanged -= OnWorkerChanged;
+        Gsm.AuthChanged -= OnAliAuthChanged;
         Navigation.LocationChanged -= OnLocationChanged;
     }
 }

@@ -84,7 +84,6 @@ public sealed class SkySoftAppService
         // Đúng flow gốc: gọi online_taxi trước khi query trips (đã qua bộ lọc Biển số - Số hiệu).
         var vehicles = await GetOnlineVehiclesAsync(areaCode, cancellationToken);
         var collected = new List<OnlineTripInfo>();
-        var generatedId = 1;
 
         for (var i = 0; i <= 2; i++)
         {
@@ -114,7 +113,6 @@ public sealed class SkySoftAppService
                 if (i == 2 && dropOff.HasValue && dropOff.Value < targetYesterday05)
                     continue;
 
-                // Dữ liệu xuất cuối cùng cần pickupDate để tạo datePart/timePart.
                 if (!pickup.HasValue)
                     continue;
 
@@ -127,7 +125,8 @@ public sealed class SkySoftAppService
 
                 // Đúng flow JS: _online.find(v => v[1] === trip.plateNo)
                 var vehicle = vehicles.FirstOrDefault(v =>
-                    string.Equals(v.PlateNo, plateNo, StringComparison.Ordinal));
+                    string.Equals(v.PlateNo, plateNo, StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(SkySoftLinkService.NormalizeGpsPlateKey(v.PlateNo), SkySoftLinkService.NormalizeGpsPlateKey(plateNo), StringComparison.OrdinalIgnoreCase));
 
                 var charge = GetDecimal(trip, "charge");
                 var realChargeRaw = GetDecimal(trip, "realCharge", -1m);
@@ -137,7 +136,6 @@ public sealed class SkySoftAppService
                     MidpointRounding.AwayFromZero) / 100m;
 
                 collected.Add(new OnlineTripInfo(
-                    $"ID_{generatedId:0000}",
                     vehicle?.VehicleNo ?? string.Empty,
                     plateNo,
                     GetString(trip, "userName"),
@@ -152,10 +150,7 @@ public sealed class SkySoftAppService
                     realCharge,
                     GetString(trip, "_id"),
                     GetString(trip, "fromPlaceName"),
-                    GetString(trip, "toPlaceName"),
-                    vehicle?.VehicleCode ?? string.Empty));
-
-                generatedId++;
+                    GetString(trip, "toPlaceName")));
             }
         }
 

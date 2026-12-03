@@ -81,10 +81,65 @@ public sealed record AppModuleDefinition(string Key, string Title, string ShortT
                     new("TotalFeeDisplay", "Total Fee Display", "number", "money-col"),
                     new("TotalPayDisplay", "Total Pay Display", "number", "money-col"),
                     new("TipAmount", "Tip Amount", "number", "money-col"),
-                    new("BookingTime", "Thời điểm đặt xe / lên xuống xe (HH:mm:ss)", "text", "datetime-col"),
+                    new("CreateTime", "Thời điểm tạo", "text", "datetime-col"),
+                    new("OrderTime", "Thời điểm đặt", "text", "datetime-col"),
+                    new("CompletedTime", "Thời điểm hoàn thành", "text", "datetime-col"),
                     new("PaymentMethod", "Payment Method"),
                     new("Note", "Ghi chú", "text", "wide-text-col"),
                     new("DataStatus", "Trạng Thái dữ liệu")
+                ]),
+
+            ["gsm-orders"] = new(
+                "gsm-orders", "GSM - Đơn hoàn thành (Orders)", "GSM Orders",
+                [
+                    new("AreaCode", "Khu vực"),
+                    new("OrderId", "Mã đơn"),
+                    new("CustomerPhone", "SĐT khách"),
+                    new("DriverName", "Họ tên lái xe"),
+                    new("Status", "Trạng thái"),
+                    new("Distance", "Khoảng cách", "number", "number-col"),
+                    new("DriverPhone", "SĐT lái xe"),
+                    new("VehicleNo", "Số Tài"),
+                    new("TotalFee", "Giá đơn", "number", "money-col"),
+                    new("TotalPay", "Thanh toán", "number", "money-col"),
+                    new("Tip", "Tip", "number", "money-col"),
+                    new("CreateTime", "Thời điểm tạo", "text", "datetime-col"),
+                    new("OrderTime", "Thời điểm đặt", "text", "datetime-col"),
+                    new("CompletedTime", "Thời điểm hoàn thành", "text", "datetime-col"),
+                    new("PaymentMethod", "Loại thanh toán"),
+                    new("LicensePlate", "Biển số")
+                ]),
+
+            ["gsm-cancel-orders"] = new(
+                "gsm-cancel-orders", "GSM - Đơn hủy (CancelOrders)", "GSM CancelOrders",
+                [
+                    new("AreaCode", "Khu vực"),
+                    new("OrderId", "Mã đơn"),
+                    new("CustomerPhone", "SĐT khách"),
+                    new("DriverName", "Họ tên lái xe"),
+                    new("Status", "Trạng thái"),
+                    new("CancelBy", "Hủy bởi"),
+                    new("Distance", "Khoảng cách", "number", "number-col"),
+                    new("DriverPhone", "SĐT lái xe"),
+                    new("VehicleNo", "Số Tài"),
+                    new("TotalFee", "Giá đơn", "number", "money-col"),
+                    new("TotalPay", "Thanh toán", "number", "money-col"),
+                    new("CreateTime", "Thời điểm tạo", "text", "datetime-col"),
+                    new("OrderTime", "Thời điểm đặt", "text", "datetime-col"),
+                    new("CompletedTime", "Thời điểm hoàn thành", "text", "datetime-col"),
+                    new("PaymentMethod", "Loại thanh toán"),
+                    new("LicensePlate", "Biển số"),
+                    new("PickUpAddress", "Điểm đi", "text", "wide-text-col"),
+                    new("DropOffAddress", "Điểm đến", "text", "wide-text-col"),
+                    new("CancelReason", "Lý do hủy chuyến", "text", "wide-text-col")
+                ]),
+
+            ["gsm-transactions"] = new(
+                "gsm-transactions", "GSM - Giao dịch Tip (Transactions)", "GSM Transactions",
+                [
+                    new("OrderId", "Mã đơn (order_id)"),
+                    new("Amount", "Tiền Tip (amount)", "number", "money-col"),
+                    new("TransactionTime", "Thời điểm (timestamp)", "text", "datetime-col")
                 ]),
 
             ["contracts"] = new(

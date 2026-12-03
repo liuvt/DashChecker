@@ -1,0 +1,496 @@
+@using System.Globalization
+@using DashChecker.Entities
+@using DashChecker.Extensions
+@using DashChecker.Models
+@using DashChecker.Services
+@inject GsmService Gsm
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<div class="ali-panel gsm-panel" style="margin-bottom:14px">
+    <!-- Thanh tiêu đề gọn -->
+    <div class="ali-banner" style="padding:10px 14px">
+        <div class="ali-banner-left">
+            <div class="ali-title-row" style="margin-bottom:0">
+                <span class="ali-badge" style="background:#059669;color:#fff">XANH SM • GSM SQLITE</span>
+                <span class="ali-cookie-pill @(Gsm.IsConnected ? "ok" : "warn")">
+                    @(Gsm.IsConnected ? $"Connected ({Gsm.ConnectedEmail})" : "Chưa có Bearer Token")
+                </span>
+                <span class="ali-worker-pill @(IsValidRange ? "running" : "stopped")">
+                    @RangeDaysText / @GsmService.MaxAllowedDays ngày
+                </span>
+                <HelpInfoButton Title="Hướng dẫn — Tích hợp CheckerGSM (Xanh SM Admin)"
+                                Summary="Đồng bộ dữ liệu cuốc xe Xanh SM trực tiếp từ admin-api.vn.gsm-api.net vào Database SQLite cục bộ."
+                                Items="@(new[]
+                                {
+                                    "Liên kết tài khoản: Cấu hình Email, Password, Partner ID và xác thực OTP (hoặc dán Bearer Token) một lần tại Quản lý Liên kết. Khi đã Connected thì không cần add lại.",
+                                    "Điều kiện thời gian: Nhập Thời gian bắt đầu và Thời gian kết thúc theo định dạng chuẩn 24h (dd/MM/yyyy HH:mm:ss), khoảng thời gian tối đa không quá 30 ngày.",
+                                    "Lưu cục bộ SQLite: Dữ liệu tự động lưu vào 3 bảng SQLite (GsmOrders, GsmCancelOrders, GsmTransactions), tự động tra cứu Số Tài & Khu vực từ biển số xe và ghép tiền Tip."
+                                })" />
+            </div>
+        </div>
+        <div class="ali-banner-actions">
+            @if (!Gsm.IsConnected)
+            {
+                <button type="button" class="btn secondary compact" @onclick="() => _showConfigBox = !_showConfigBox">
+                    <span>⚙ @(_showConfigBox ? "Đóng Login GSM" : "Login / Config GSM")</span>
+                </button>
+            }
+            <NavLink class="btn ghost compact" href="/link-management">
+                <span>⇄ Quản lý Liên kết</span>
+            </NavLink>
+        </div>
+    </div>
+
+    <!-- Khung Login / Config (Chỉ hiện khi chưa có kết nối trong Quản lý Liên kết) -->
+    @if (!Gsm.IsConnected && _showConfigBox)
+    {
+        <div class="ali-box" style="margin-bottom:10px;padding:12px;border-color:#10b981">
+            <div class="ali-query-bar" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+                <label class="ali-field">
+                    <span>Email Admin</span>
+                    <input @bind="_input.Email" placeholder="cskh.ntst@namthanggroup.vn" disabled="@_authBusy" />
+                </label>
+                <label class="ali-field">
+                    <span>Password</span>
+                    <input type="password" @bind="_input.Password" placeholder="Mật khẩu..." disabled="@_authBusy" />
+                </label>
+                <label class="ali-field">
+                    <span>Partner ID</span>
+                    <input @bind="_input.PartnerId" placeholder="468924b5-2f17-4173-8995-52a1abf9a114" disabled="@_authBusy" />
+                </label>
+                <label class="ali-field">
+                    <span>Bearer Token</span>
+                    <input @bind="_input.AccessToken" placeholder="Bearer eyJhbGciOi..." disabled="@_authBusy" />
+                </label>
+            </div>
+
+            <div class="ali-action-strip" style="margin-top:8px">
+                <div class="ali-primary-actions" style="flex-wrap:wrap;gap:6px">
+                    <button type="button" class="btn primary compact" @onclick="SendOtpAsync" disabled="@_authBusy">
+                        <span>@(_sendingOtp ? "Đang gửi..." : "✉ 1. Gửi OTP")</span>
+                    </button>
+                    <input class="grid-input"
+                           style="width:120px;text-align:center;font-weight:700"
+                           @bind="_input.OtpCode"
+                           placeholder="Mã OTP 6 số"
+                           disabled="@_authBusy" />
+                    <button type="button" class="btn save compact" @onclick="VerifyOtpAsync" disabled="@(_authBusy || string.IsNullOrWhiteSpace(_input.OtpCode))">
+                        <span>@(_verifyingOtp ? "Đang xác thực..." : "✓ 2. Verify OTP & Lưu")</span>
+                    </button>
+                    <button type="button" class="btn secondary compact" @onclick="SaveConfigOrManualTokenAsync" disabled="@_authBusy">
+                        <span>💾 Lưu Token</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Thanh chọn Thời gian bắt đầu - Thời gian kết thúc (dd/MM/yyyy HH:mm:ss) & Nút Đồng bộ SQLite -->
+    <div class="ali-box ali-search-box" style="padding:12px 14px">
+        <div class="ali-query-bar" style="grid-template-columns: minmax(220px, 1fr) minmax(220px, 1fr) auto; align-items: end; gap: 10px;">
+            <label class="ali-field">
+                <span>Thời gian bắt đầu (dd/MM/yyyy HH:mm:ss)</span>
+                <input type="text"
+                       class="grid-input time-24h-input"
+                       value="@_startText"
+                       @onchange="OnStartTextChanged"
+                       placeholder="dd/MM/yyyy HH:mm:ss"
+                       disabled="@_syncBusy" />
+            </label>
+
+            <label class="ali-field">
+                <span>Thời gian kết thúc (dd/MM/yyyy HH:mm:ss · Tối đa 30 ngày)</span>
+                <input type="text"
+                       class="grid-input time-24h-input"
+                       value="@_endText"
+                       @onchange="OnEndTextChanged"
+                       placeholder="dd/MM/yyyy HH:mm:ss"
+                       disabled="@_syncBusy" />
+            </label>
+
+            <div class="ali-primary-actions" style="display:flex;flex-wrap:wrap;gap:6px">
+                <button type="button"
+                        class="btn primary compact"
+                        @onclick="SyncAllGsmTablesAsync"
+                        disabled="@(_syncBusy || !IsValidRange)"
+                        title="Lấy đồng bộ Transactions + Orders + CancelOrders và lưu vào SQLite">
+                    @if (_syncingAll)
+                    {
+                        <span class="spinner"></span><span>Đang đồng bộ...</span>
+                    }
+                    else
+                    {
+                        <span>⚡ Đồng bộ tất cả (SQLite)</span>
+                    }
+                </button>
+
+                <button type="button"
+                        class="btn save compact"
+                        @onclick="FetchOrdersOnlyAsync"
+                        disabled="@(_syncBusy || !IsValidRange)">
+                    <span>↻ Orders</span>
+                </button>
+
+                <button type="button"
+                        class="btn secondary compact"
+                        @onclick="FetchCancelOrdersOnlyAsync"
+                        disabled="@(_syncBusy || !IsValidRange)">
+                    <span>↻ CancelOrders</span>
+                </button>
+
+                <button type="button"
+                        class="btn secondary compact"
+                        @onclick="FetchTransactionsOnlyAsync"
+                        disabled="@(_syncBusy || !IsValidRange)">
+                    <span>↻ Transactions</span>
+                </button>
+
+                <button type="button"
+                        class="btn secondary compact"
+                        @onclick="RemapFromMasterGpsAsync"
+                        disabled="@_syncBusy"
+                        title="Gọi bảng định vị GPS tổng từ tất cả các tài khoản liên kết và map lại Biển số → Số Tài cho các cuốc xe GSM">
+                    <span>🔄 Map Số Tài từ GPS Tổng</span>
+                </button>
+            </div>
+        </div>
+
+        @if (!IsValidRange)
+        {
+            <div class="inline-message error data-message" style="margin-top:8px">
+                ⚠️ @RangeValidationError
+            </div>
+        }
+        @if (_syncBusy && !string.IsNullOrWhiteSpace(_liveProgress))
+        {
+            <div class="inline-message data-message" style="background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;margin-top:8px">
+                <span class="spinner dark" style="margin-right:8px;"></span>
+                <strong>@_liveProgress</strong>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(_statusMessage))
+        {
+            <div class="inline-message success data-message" style="margin-top:8px">@_statusMessage</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(_errorMessage))
+        {
+            <div class="inline-message error data-message" style="margin-top:8px">@_errorMessage</div>
+        }
+
+        <!-- Tab điều hướng gọn giữa các bảng SQLite GSM -->
+        <div class="ali-kpi-tabs" style="margin-top:10px">
+            <button type="button"
+                    class="ali-kpi-tab @(ActiveModuleKey == "gsm-orders" ? "active" : "")"
+                    @onclick='() => NavigateToModule("gsm-orders")'>
+                <span>1. Đơn hoàn thành (Orders)</span>
+                <strong>@_ordersCount.ToString("N0")</strong>
+            </button>
+
+            <button type="button"
+                    class="ali-kpi-tab @(ActiveModuleKey == "gsm-cancel-orders" ? "active" : "")"
+                    @onclick='() => NavigateToModule("gsm-cancel-orders")'>
+                <span>2. Đơn hủy (CancelOrders)</span>
+                <strong>@_cancelOrdersCount.ToString("N0")</strong>
+            </button>
+
+            <button type="button"
+                    class="ali-kpi-tab @(ActiveModuleKey == "gsm-transactions" ? "active" : "")"
+                    @onclick='() => NavigateToModule("gsm-transactions")'>
+                <span>3. Giao dịch Tip (Transactions)</span>
+                <strong>@_transactionsCount.ToString("N0")</strong>
+            </button>
+
+            <button type="button"
+                    class="ali-kpi-tab @(ActiveModuleKey == "xanh-sm" ? "active" : "")"
+                    @onclick='() => NavigateToModule("xanh-sm")'>
+                <span>4. App Xanh SM</span>
+                <strong>@_ordersCount.ToString("N0")</strong>
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string ActiveModuleKey { get; set; } = "gsm-orders";
+    [Parameter] public EventCallback OnLocalDataSynced { get; set; }
+
+    private GsmConfigInputModel _input = new();
+    private bool _showConfigBox;
+    private bool _sendingOtp;
+    private bool _verifyingOtp;
+    private bool _savingConfig;
+    private bool _syncingAll;
+    private bool _syncingSingle;
+
+    private bool _authBusy => _sendingOtp || _verifyingOtp || _savingConfig || _syncBusy;
+    private bool _syncBusy => _syncingAll || _syncingSingle;
+
+    private DateTime _startDate = VietnamClock.Now.Date.AddDays(-1).AddHours(5);
+    private DateTime _endDate = VietnamClock.Now.Date.AddHours(5);
+    private string _startText = string.Empty;
+    private string _endText = string.Empty;
+    private string? _parseError;
+
+    private int _ordersCount;
+    private int _cancelOrdersCount;
+    private int _transactionsCount;
+
+    private string? _liveProgress;
+    private string? _statusMessage;
+    private string? _errorMessage;
+
+    private double SelectedTotalDays => (_endDate - _startDate).TotalDays;
+
+    private bool IsValidRange =>
+        string.IsNullOrWhiteSpace(_parseError) &&
+        _endDate > _startDate &&
+        SelectedTotalDays <= GsmService.MaxAllowedDays + 0.001;
+
+    private string RangeDaysText =>
+        _endDate > _startDate ? $"{SelectedTotalDays:N1} ngày" : "0 ngày";
+
+    private string RangeValidationError
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(_parseError))
+                return _parseError;
+            if (_endDate <= _startDate)
+                return "Thời gian kết thúc phải lớn hơn thời gian bắt đầu.";
+            if (SelectedTotalDays > GsmService.MaxAllowedDays + 0.001)
+                return $"Khoảng thời gian lấy cuốc tối đa không quá {GsmService.MaxAllowedDays} ngày (hiện tại: {SelectedTotalDays:N1} ngày).";
+            return string.Empty;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _startText = _startDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+        _endText = _endDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+
+        Gsm.AuthChanged += OnGsmAuthChanged;
+        Gsm.ProgressChanged += OnGsmProgressChanged;
+        Gsm.LocalDataChanged += OnGsmLocalDataChanged;
+
+        var cfg = await Gsm.LoadOrSeedConfigAsync();
+        _input = new GsmConfigInputModel
+        {
+            AccountName = cfg.AccountName,
+            Email = cfg.Email,
+            Password = cfg.Password,
+            PartnerId = cfg.PartnerId,
+            AccessToken = cfg.AccessToken
+        };
+
+        await RefreshCountsFromSqliteAsync();
+    }
+
+    private void OnStartTextChanged(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString()?.Trim() ?? string.Empty;
+        _startText = raw;
+        var parsed = raw.ltvStringToDateTime(CultureInfo.InvariantCulture);
+        if (parsed.HasValue)
+        {
+            _startDate = parsed.Value;
+            _startText = _startDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+            _parseError = null;
+        }
+        else
+        {
+            _parseError = "Thời gian bắt đầu không đúng định dạng dd/MM/yyyy HH:mm:ss.";
+        }
+    }
+
+    private void OnEndTextChanged(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString()?.Trim() ?? string.Empty;
+        _endText = raw;
+        var parsed = raw.ltvStringToDateTime(CultureInfo.InvariantCulture);
+        if (parsed.HasValue)
+        {
+            _endDate = parsed.Value;
+            _endText = _endDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+            _parseError = null;
+        }
+        else
+        {
+            _parseError = "Thời gian kết thúc không đúng định dạng dd/MM/yyyy HH:mm:ss.";
+        }
+    }
+
+    private async Task RefreshCountsFromSqliteAsync()
+    {
+        var orders = await Gsm.GetLocalOrdersAsync();
+        var cancels = await Gsm.GetLocalCancelOrdersAsync();
+        var txs = await Gsm.GetLocalTransactionsAsync();
+
+        _ordersCount = orders.Count;
+        _cancelOrdersCount = cancels.Count;
+        _transactionsCount = txs.Count;
+    }
+
+    private async Task SendOtpAsync()
+    {
+        _errorMessage = _statusMessage = null;
+        _sendingOtp = true;
+        try
+        {
+            var res = await Gsm.SendOtpAsync(_input.Email, _input.Password, _input.PartnerId);
+            if (res.Success) _statusMessage = res.Message;
+            else _errorMessage = res.Message;
+        }
+        catch (Exception ex) { _errorMessage = $"Lỗi gửi OTP: {ex.Message}"; }
+        finally { _sendingOtp = false; }
+    }
+
+    private async Task VerifyOtpAsync()
+    {
+        _errorMessage = _statusMessage = null;
+        _verifyingOtp = true;
+        try
+        {
+            var res = await Gsm.VerifyOtpAndConnectAsync(_input.Email, _input.OtpCode, _input.Password, _input.PartnerId);
+            if (res.Success)
+            {
+                _input.AccessToken = res.AccessToken ?? Gsm.AccessToken;
+                _input.OtpCode = string.Empty;
+                _showConfigBox = false;
+                _statusMessage = res.Message;
+            }
+            else _errorMessage = res.Message;
+        }
+        catch (Exception ex) { _errorMessage = $"Lỗi xác thực OTP: {ex.Message}"; }
+        finally { _verifyingOtp = false; }
+    }
+
+    private async Task SaveConfigOrManualTokenAsync()
+    {
+        _errorMessage = _statusMessage = null;
+        _savingConfig = true;
+        try
+        {
+            var saved = await Gsm.SaveConfigAsync(_input);
+            _input.AccessToken = saved.AccessToken;
+            if (saved.IsConnected) _showConfigBox = false;
+            _statusMessage = saved.LastStatusMessage;
+        }
+        catch (Exception ex) { _errorMessage = $"Lỗi lưu cấu hình GSM: {ex.Message}"; }
+        finally { _savingConfig = false; }
+    }
+
+    private async Task SyncAllGsmTablesAsync()
+    {
+        _errorMessage = _statusMessage = null;
+        _syncingAll = true;
+        try
+        {
+            var res = await Gsm.SyncAllToLocalSqliteAsync(_startDate, _endDate);
+            await RefreshCountsFromSqliteAsync();
+            if (OnLocalDataSynced.HasDelegate)
+                await OnLocalDataSynced.InvokeAsync();
+
+            _statusMessage =
+                $"Đã đồng bộ SQLite ({_startText} → {_endText}): " +
+                $"Orders ({res.OrdersCount:N0}), CancelOrders ({res.CancelOrdersCount:N0}), Transactions ({res.TransactionsCount:N0}).";
+        }
+        catch (Exception ex) { _errorMessage = ex.Message; }
+        finally { _syncingAll = false; _liveProgress = null; }
+    }
+
+    private async Task FetchOrdersOnlyAsync()
+    {
+        _errorMessage = _statusMessage = null;
+        _syncingSingle = true;
+        try
+        {
+            var rows = await Gsm.FetchAndSaveOrdersAsync(_startDate, _endDate);
+            await RefreshCountsFromSqliteAsync();
+            if (OnLocalDataSynced.HasDelegate)
+                await OnLocalDataSynced.InvokeAsync();
+
+            _statusMessage = $"Đã lưu {rows.Count:N0} đơn hoàn thành vào SQLite (GsmOrders).";
+        }
+        catch (Exception ex) { _errorMessage = ex.Message; }
+        finally { _syncingSingle = false; _liveProgress = null; }
+    }
+
+    private async Task FetchCancelOrdersOnlyAsync()
+    {
+        _errorMessage = _statusMessage = null;
+        _syncingSingle = true;
+        try
+        {
+            var rows = await Gsm.FetchAndSaveCancelOrdersAsync(_startDate, _endDate);
+            await RefreshCountsFromSqliteAsync();
+            if (OnLocalDataSynced.HasDelegate)
+                await OnLocalDataSynced.InvokeAsync();
+
+            _statusMessage = $"Đã lưu {rows.Count:N0} đơn hủy vào SQLite (GsmCancelOrders).";
+        }
+        catch (Exception ex) { _errorMessage = ex.Message; }
+        finally { _syncingSingle = false; _liveProgress = null; }
+    }
+
+    private async Task FetchTransactionsOnlyAsync()
+    {
+        _errorMessage = _statusMessage = null;
+        _syncingSingle = true;
+        try
+        {
+            var rows = await Gsm.FetchAndSaveTransactionsAsync(_startDate, _endDate);
+            await RefreshCountsFromSqliteAsync();
+            if (OnLocalDataSynced.HasDelegate)
+                await OnLocalDataSynced.InvokeAsync();
+
+            _statusMessage = $"Đã lưu {rows.Count:N0} giao dịch Tip vào SQLite (GsmTransactions).";
+        }
+        catch (Exception ex) { _errorMessage = ex.Message; }
+        finally { _syncingSingle = false; _liveProgress = null; }
+    }
+
+    private async Task RemapFromMasterGpsAsync()
+    {
+        _errorMessage = _statusMessage = null;
+        _syncingSingle = true;
+        try
+        {
+            var res = await Gsm.RefreshGpsAndRemapExistingGsmAsync();
+            await RefreshCountsFromSqliteAsync();
+            if (OnLocalDataSynced.HasDelegate)
+                await OnLocalDataSynced.InvokeAsync();
+
+            _statusMessage =
+                $"Đã lấy bảng định vị GPS Tổng ({res.TotalGpsVehicles:N0} xe từ các tài khoản liên kết) " +
+                $"và map Biển số → Số Tài cho {res.MappedOrders:N0}/{res.TotalOrders:N0} đơn hoàn thành, " +
+                $"{res.MappedCancels:N0}/{res.TotalCancels:N0} đơn hủy.";
+        }
+        catch (Exception ex) { _errorMessage = ex.Message; }
+        finally { _syncingSingle = false; _liveProgress = null; }
+    }
+
+    private void NavigateToModule(string moduleKey) =>
+        Navigation.NavigateTo($"/app-management/{moduleKey}");
+
+    private void OnGsmAuthChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnGsmProgressChanged(string msg)
+    {
+        _liveProgress = msg;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private void OnGsmLocalDataChanged() => _ = InvokeAsync(async () =>
+    {
+        await RefreshCountsFromSqliteAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Gsm.AuthChanged -= OnGsmAuthChanged;
+        Gsm.ProgressChanged -= OnGsmProgressChanged;
+        Gsm.LocalDataChanged -= OnGsmLocalDataChanged;
+    }
+}

@@ -8,11 +8,20 @@
 <PageTitle>DashChecker - Quản lý lên xuống ca</PageTitle>
 
 <div class="page-shell">
-    <section class="page-header">
+    <section class="page-header compact-page-header">
         <div>
             <div class="eyebrow">DASHCHECKER • GOOGLE SHEETS</div>
-            <h1>Quản lý danh sách lên xuống ca</h1>
-            <p>Current là vùng thao tác: thêm, sửa, xóa sẽ ghi trực tiếp Google Sheet và đồng bộ SQLite. Chỉ khi bấm Lưu mới replace dữ liệu Kho theo ngày CreatedAt.</p>
+            <div class="title-with-help">
+                <h1>Quản lý danh sách lên xuống ca</h1>
+                <HelpInfoButton Title="Hướng dẫn — Quản lý lên xuống ca"
+                                Summary="Đồng bộ danh sách lên xuống ca hai chiều với Google Sheet và ghép tài xế vào cuốc xe."
+                                Items="@(new[]
+                                {
+                                    "Current là vùng thao tác: Thêm, Sửa, Xóa sẽ ghi trực tiếp lên Google Sheet và đồng bộ vào SQLite.",
+                                    "Ghép tài xế với cuốc xe tự động theo Số tài / Biển số và mốc lên ca hiệu lực (chuẩn 24h HH:mm:ss).",
+                                    "Chỉ khi bấm 'Lưu vào Kho' mới cập nhật dữ liệu Kho lưu trữ theo ngày CreatedAt."
+                                })" />
+            </div>
         </div>
         @if (Session.Area is not null)
         {
@@ -37,7 +46,6 @@
             <div class="data-toolbar">
                 <div>
                     <h2>@Session.Area.AreaName · Danh sách lên xuống ca</h2>
-                    <p>Ghép tài xế với cuốc theo Số tài/Biển số và <strong>mốc lên ca hiệu lực (24h HH:mm:ss)</strong>.</p>
                 </div>
                 <div class="toolbar-actions">
                     <button class="btn update" @onclick="UpdateAsync" disabled="@HasPendingRowEdit">

@@ -3,6 +3,7 @@
 @inject SkySoftAppService OnlineApi
 @inject OnlineAppStoreService Store
 @inject TaxiTripStoreService TripStore
+@inject IGgsCheckerServer GgsChecker
 @inject AppSessionService Session
 @implements IDisposable
 
@@ -12,7 +13,18 @@
     <section class="page-header compact-page-header">
         <div>
             <div class="eyebrow">VẬN HÀNH • DATA.SKYSOFT.VN</div>
-            <h1>Báo cáo cuốc khách</h1>
+            <div class="title-with-help">
+                <h1>Báo cáo cuốc khách</h1>
+                <HelpInfoButton Title="Hướng dẫn — Báo cáo cuốc khách"
+                                Summary="Tra cứu và đối chiếu cuốc khách từ hệ thống data.skysoft.vn."
+                                Items="@(new[]
+                                {
+                                    "Ghi nhận cuốc xe trong 3 ngày gần nhất có quãng đường có khách từ 19,49 km trở lên.",
+                                    "Khi bấm 'Cập nhật Current', hệ thống tự động đối chiếu và ghép thông tin App vào Báo cáo đồng hồ.",
+                                    "Bấm 'Chốt & Lưu Kho' để lưu bản chốt lịch sử vào SQLite.",
+                                    "Bấm '⇧ Lưu GoogleSheet' để ghi dữ liệu vào sheet 'Số Liệu Cuốc Khách' từ ô A2 (vùng A2:P)."
+                                })" />
+            </div>
         </div>
         @if (Session.Area is not null) { <div class="area-pill">@Session.Area.AreaCode · @Session.Area.AreaName</div> }
     </section>
@@ -30,14 +42,28 @@
                     <button class="btn primary" @onclick="RefreshAsync" disabled="@_busy">
                         @if (_updating) { <span class="spinner"></span><span>Đang lấy báo cáo</span> } else { <span>↻ Cập nhật Current</span> }
                     </button>
-                    @if ((_current?.TotalRows ?? 0) > 0) { <button class="btn save" @onclick="() => _confirmSave = true" disabled="@_busy"><span>✓ Chốt & Lưu Kho</span></button> }
+                    @if ((_current?.TotalRows ?? 0) > 0)
+                    {
+                        <button class="btn save" @onclick="() => _confirmSave = true" disabled="@_busy"><span>✓ Chốt &amp; Lưu Kho</span></button>
+                    }
+                    @if (((_tab == "current" ? _current?.TotalRows : _archive?.TotalRows) ?? _current?.TotalRows ?? 0) > 0)
+                    {
+                        <button class="btn secondary" @onclick="SaveGoogleSheetAsync" disabled="@_busy">
+                            @if (_savingGoogleSheet)
+                            {
+                                <span class="spinner dark"></span><span>Đang lưu GoogleSheet...</span>
+                            }
+                            else
+                            {
+                                <span>⇧ Lưu GoogleSheet</span>
+                            }
+                        </button>
+                    }
                 </div>
             </div>
 
             @if (!string.IsNullOrWhiteSpace(_message)) { <div class="inline-message success data-message">@_message</div> }
             @if (!string.IsNullOrWhiteSpace(_error)) { <div class="inline-message error data-message">@_error</div> }
-
-            <div class="flow-note compact-flow-note">Ghi nhận cuốc xe 3 ngày gần nhất từ 19,49 km trở lên</div>
 
             <div class="data-tabs">
                 <button class="data-tab @(_tab == "current" ? "active" : "")" @onclick='() => SwitchTabAsync("current")'>Current <span class="tab-count">@(_current?.TotalRows ?? 0)</span></button>
@@ -71,7 +97,6 @@
                     <div class="table-frame">
                         <table class="data-grid online-trip-grid">
                             <thead><tr>
-                                @if (Show("GeneratedId")) { <th>ID</th> }
                                 @if (Show("VehicleNo")) { <th>Số tài</th> }
                                 @if (Show("PlateNo")) { <th>Biển số</th> }
                                 @if (Show("UserName")) { <th>App User</th> }
@@ -85,7 +110,6 @@
                                 @if (Show("Charge")) { <th>Cước</th> }
                                 @if (Show("RealCharge")) { <th>Thực thu</th> }
                                 @if (Show("TripId")) { <th>Trip ID</th> }
-                                @if (Show("VehicleDateKey")) { <th>Key xe-ngày</th> }
                                 @if (Show("FromPlace")) { <th class="place-col">Điểm đầu</th> }
                                 @if (Show("ToPlace")) { <th class="place-col">Điểm cuối</th> }
                                 @if (_tab == "archive" && Show("SavedAt")) { <th>SavedAt</th> }
@@ -96,7 +120,6 @@
                             {
                                 var trip = row.Trip;
                                 <tr>
-                                    @if (Show("GeneratedId")) { <td><span class="trip-code">@trip.GeneratedId</span></td> }
                                     @if (Show("VehicleNo")) { <td><span class="trip-code">@trip.VehicleNo</span></td> }
                                     @if (Show("PlateNo")) { <td><span class="plate-badge">@trip.PlateNo</span></td> }
                                     @if (Show("UserName")) { <td><strong class="app-user">@trip.UserName</strong></td> }
@@ -110,7 +133,6 @@
                                     @if (Show("Charge")) { <td class="money-col">@FormatMoney(trip.Charge)</td> }
                                     @if (Show("RealCharge")) { <td class="money-col">@FormatMoney(trip.RealCharge)</td> }
                                     @if (Show("TripId")) { <td class="trip-id-cell" title="@trip.TripId">@trip.TripId</td> }
-                                    @if (Show("VehicleDateKey")) { <td>@trip.VehicleDateKey</td> }
                                     @if (Show("FromPlace")) { <td class="place-col" title="@trip.FromPlaceName">@trip.FromPlaceName</td> }
                                     @if (Show("ToPlace")) { <td class="place-col" title="@trip.ToPlaceName">@trip.ToPlaceName</td> }
                                     @if (_tab == "archive" && Show("SavedAt")) { <td>@(row.SavedAt?.ToString("dd/MM/yyyy HH:mm:ss") ?? "")</td> }
@@ -139,18 +161,21 @@
 }
 
 @code {
+    private const string AppTripsSpreadsheetId = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y";
+    private const string AppTripsSheetName = "Số Liệu Cuốc Khách";
+
     private string _tab = "current";
     private string _search = "";
-    private bool _loading, _updating, _saving, _confirmSave;
-    private bool _busy => _loading || _updating || _saving;
+    private bool _loading, _updating, _saving, _savingGoogleSheet, _confirmSave;
+    private bool _busy => _loading || _updating || _saving || _savingGoogleSheet;
     private string? _message, _error;
     private AppTripSnapshot? _current, _archive;
     private readonly List<ColumnOption> _columns =
     [
-        new("GeneratedId", "ID"), new("VehicleNo", "Số tài"), new("PlateNo", "Biển số"), new("UserName", "App User"),
+        new("VehicleNo", "Số tài"), new("PlateNo", "Biển số"), new("UserName", "App User"),
         new("Pickup", "Bắt đầu"), new("DropOff", "Kết thúc"), new("Km", "KM khách"), new("EmptyKm", "KM rỗng"),
         new("TotalKm", "Tổng KM"), new("WaitTime", "Chờ (phút)"), new("WaitCharge", "Phí chờ"), new("Charge", "Cước"),
-        new("RealCharge", "Thực thu"), new("TripId", "Trip ID"), new("VehicleDateKey", "Key xe-ngày"),
+        new("RealCharge", "Thực thu"), new("TripId", "Trip ID"),
         new("FromPlace", "Điểm đầu"), new("ToPlace", "Điểm cuối"), new("SavedAt", "SavedAt"), new("CreatedAt", "Thời gian tạo")
     ];
     private bool Show(string key) => _columns.First(x => x.Key == key).Visible;
@@ -186,6 +211,51 @@
         try { var count = await Store.SaveAppTripCurrentToArchiveAsync(Session.Area); await LoadAsync(); _message = $"Đã chốt {count:N0} cuốc vào Kho."; }
         catch (Exception ex) { _error = ex.Message; }
         finally { _saving = false; }
+    }
+
+    private async Task SaveGoogleSheetAsync()
+    {
+        if (Session.Area is null || _busy)
+            return;
+
+        _savingGoogleSheet = true;
+        _error = _message = null;
+        try
+        {
+            var targetTab = (_tab == "archive" && (_current?.TotalRows ?? 0) == 0) ? "archive" : _tab;
+            var rows = await Store.GetAllAppTripsForExportAsync(Session.Area, targetTab);
+            if (rows.Count == 0 && targetTab != "current")
+            {
+                rows = await Store.GetAllAppTripsForExportAsync(Session.Area, "current");
+            }
+
+            if (rows.Count == 0)
+            {
+                _error = "Chưa có dữ liệu Báo cáo cuốc khách để lưu lên Google Sheet.";
+                return;
+            }
+
+            var googleRows = rows
+                .Select(x => x.ToGoogleSheetValues())
+                .ToList();
+
+            var result = await GgsChecker.ReplaceAppTripsSheetAsync(
+                googleRows,
+                AppTripsSpreadsheetId,
+                AppTripsSheetName);
+
+            _message =
+                $"Đã lưu {result.Count:N0} cuốc lên GoogleSheet '{AppTripsSheetName}' " +
+                $"(vùng A{result.StartRow}:P{result.EndRow}).";
+        }
+        catch (Exception ex)
+        {
+            _error = $"Lưu GoogleSheet thất bại: {ex.Message}";
+        }
+        finally
+        {
+            _savingGoogleSheet = false;
+        }
     }
 
     private async Task SwitchTabAsync(string tab) { _tab = tab; _search = ""; await LoadAsync(); }

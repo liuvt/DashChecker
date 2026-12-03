@@ -58,6 +58,7 @@ builder.Services.AddSingleton<IGgsCheckerServer, GgsCheckerServer>();
 builder.Services.AddSingleton<AliGgSheetServer>();
 builder.Services.AddSingleton<AliService>();
 builder.Services.AddSingleton<AliWorkerService>();
+builder.Services.AddSingleton<GsmService>();
 
 // Mỗi Blazor circuit có CookieContainer SkySoft riêng.
 builder.Services.AddScoped<SkySoftReportService>();
@@ -266,11 +267,10 @@ CREATE INDEX IF NOT EXISTS IX_OnlineVehicleArchives_AreaCode_PlateNo ON OnlineVe
 
 CREATE TABLE IF NOT EXISTS AppTripCurrents (
     Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, AreaCode TEXT NOT NULL, RowOrder INTEGER NOT NULL,
-    GeneratedId TEXT NOT NULL, VehicleNo TEXT NOT NULL, PlateNo TEXT NOT NULL, UserName TEXT NOT NULL,
+    VehicleNo TEXT NOT NULL, PlateNo TEXT NOT NULL, UserName TEXT NOT NULL,
     PickupDate TEXT NOT NULL, DropOffDate TEXT NULL, Km TEXT NOT NULL, EmptyKm TEXT NOT NULL, TotalKm TEXT NOT NULL,
     WaitTimeMinutes TEXT NOT NULL, WaitCharge TEXT NOT NULL, Charge TEXT NOT NULL, RealCharge TEXT NOT NULL,
-    TripId TEXT NOT NULL, FromPlaceName TEXT NOT NULL, ToPlaceName TEXT NOT NULL, DatePart TEXT NOT NULL,
-    TimePart TEXT NOT NULL, VehicleDateKey TEXT NOT NULL, VehicleCode TEXT NOT NULL, CreatedAt TEXT NOT NULL
+    TripId TEXT NOT NULL, FromPlaceName TEXT NOT NULL, ToPlaceName TEXT NOT NULL, CreatedAt TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS IX_AppTripCurrents_AreaCode_CreatedAt ON AppTripCurrents(AreaCode, CreatedAt);
 CREATE INDEX IF NOT EXISTS IX_AppTripCurrents_AreaCode_VehicleNo_PickupDate ON AppTripCurrents(AreaCode, VehicleNo, PickupDate);
@@ -278,11 +278,10 @@ CREATE INDEX IF NOT EXISTS IX_AppTripCurrents_AreaCode_PlateNo_PickupDate ON App
 
 CREATE TABLE IF NOT EXISTS AppTripArchives (
     Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, AreaCode TEXT NOT NULL, RowOrder INTEGER NOT NULL,
-    GeneratedId TEXT NOT NULL, VehicleNo TEXT NOT NULL, PlateNo TEXT NOT NULL, UserName TEXT NOT NULL,
+    VehicleNo TEXT NOT NULL, PlateNo TEXT NOT NULL, UserName TEXT NOT NULL,
     PickupDate TEXT NOT NULL, DropOffDate TEXT NULL, Km TEXT NOT NULL, EmptyKm TEXT NOT NULL, TotalKm TEXT NOT NULL,
     WaitTimeMinutes TEXT NOT NULL, WaitCharge TEXT NOT NULL, Charge TEXT NOT NULL, RealCharge TEXT NOT NULL,
-    TripId TEXT NOT NULL, FromPlaceName TEXT NOT NULL, ToPlaceName TEXT NOT NULL, DatePart TEXT NOT NULL,
-    TimePart TEXT NOT NULL, VehicleDateKey TEXT NOT NULL, VehicleCode TEXT NOT NULL, CreatedAt TEXT NOT NULL, SavedAt TEXT NOT NULL
+    TripId TEXT NOT NULL, FromPlaceName TEXT NOT NULL, ToPlaceName TEXT NOT NULL, CreatedAt TEXT NOT NULL, SavedAt TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS IX_AppTripArchives_AreaCode_CreatedAt ON AppTripArchives(AreaCode, CreatedAt);
 CREATE INDEX IF NOT EXISTS IX_AppTripArchives_AreaCode_VehicleNo_PickupDate ON AppTripArchives(AreaCode, VehicleNo, PickupDate);
@@ -502,6 +501,97 @@ CREATE TABLE IF NOT EXISTS AliOnlineApps (
 );
 CREATE INDEX IF NOT EXISTS IX_AliOnlineApps_RowOrder ON AliOnlineApps(RowOrder);
 CREATE INDEX IF NOT EXISTS IX_AliOnlineApps_ProvinceName ON AliOnlineApps(ProvinceName);
+
+CREATE TABLE IF NOT EXISTS GsmLinkConfigs (
+    Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    AccountName TEXT NOT NULL DEFAULT 'Xanh SM Admin (Nam Thắng Nhượng Quyền)',
+    Email TEXT NOT NULL DEFAULT 'cskh.ntst@namthanggroup.vn',
+    Password TEXT NOT NULL DEFAULT '',
+    PartnerId TEXT NOT NULL DEFAULT '468924b5-2f17-4173-8995-52a1abf9a114',
+    AccessToken TEXT NOT NULL DEFAULT '',
+    BaseUrl TEXT NOT NULL DEFAULT 'https://admin-api.vn.gsm-api.net',
+    OriginUrl TEXT NOT NULL DEFAULT 'https://admin-customer.xanhsm.com',
+    IsConnected INTEGER NOT NULL DEFAULT 0,
+    LastConnectedAt TEXT NULL,
+    LastStatusMessage TEXT NOT NULL DEFAULT 'Chưa kết nối',
+    UpdatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_GsmLinkConfigs_Email ON GsmLinkConfigs(Email);
+
+CREATE TABLE IF NOT EXISTS GsmOrders (
+    Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    RowOrder INTEGER NOT NULL DEFAULT 0,
+    AreaCode TEXT NOT NULL DEFAULT '',
+    OrderId TEXT NOT NULL DEFAULT '',
+    CustomerPhone TEXT NOT NULL DEFAULT '',
+    DriverName TEXT NOT NULL DEFAULT '',
+    Status TEXT NOT NULL DEFAULT '',
+    Distance TEXT NOT NULL DEFAULT '0',
+    DriverPhone TEXT NOT NULL DEFAULT '',
+    VehicleNo TEXT NOT NULL DEFAULT '',
+    TotalFee TEXT NOT NULL DEFAULT '0',
+    TotalPay TEXT NOT NULL DEFAULT '0',
+    Tip TEXT NOT NULL DEFAULT '0',
+    CreateTime TEXT NOT NULL DEFAULT '',
+    OrderTime TEXT NOT NULL DEFAULT '',
+    CompletedTime TEXT NOT NULL DEFAULT '',
+    PaymentMethod TEXT NOT NULL DEFAULT '',
+    LicensePlate TEXT NOT NULL DEFAULT '',
+    FromDate TEXT NOT NULL,
+    ToDate TEXT NOT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_GsmOrders_RowOrder ON GsmOrders(RowOrder);
+CREATE INDEX IF NOT EXISTS IX_GsmOrders_OrderId ON GsmOrders(OrderId);
+CREATE INDEX IF NOT EXISTS IX_GsmOrders_AreaCode ON GsmOrders(AreaCode);
+CREATE INDEX IF NOT EXISTS IX_GsmOrders_VehicleNo ON GsmOrders(VehicleNo);
+CREATE INDEX IF NOT EXISTS IX_GsmOrders_CreatedAt ON GsmOrders(CreatedAt);
+
+CREATE TABLE IF NOT EXISTS GsmCancelOrders (
+    Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    RowOrder INTEGER NOT NULL DEFAULT 0,
+    AreaCode TEXT NOT NULL DEFAULT '',
+    OrderId TEXT NOT NULL DEFAULT '',
+    CustomerPhone TEXT NOT NULL DEFAULT '',
+    DriverName TEXT NOT NULL DEFAULT '',
+    Status TEXT NOT NULL DEFAULT '',
+    CancelBy TEXT NOT NULL DEFAULT '',
+    Distance TEXT NOT NULL DEFAULT '0',
+    DriverPhone TEXT NOT NULL DEFAULT '',
+    VehicleNo TEXT NOT NULL DEFAULT '',
+    TotalFee TEXT NOT NULL DEFAULT '0',
+    TotalPay TEXT NOT NULL DEFAULT '0',
+    CreateTime TEXT NOT NULL DEFAULT '',
+    OrderTime TEXT NOT NULL DEFAULT '',
+    CompletedTime TEXT NOT NULL DEFAULT '',
+    PaymentMethod TEXT NOT NULL DEFAULT '',
+    LicensePlate TEXT NOT NULL DEFAULT '',
+    PickUpAddress TEXT NOT NULL DEFAULT '',
+    DropOffAddress TEXT NOT NULL DEFAULT '',
+    CancelReason TEXT NOT NULL DEFAULT '',
+    FromDate TEXT NOT NULL,
+    ToDate TEXT NOT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_GsmCancelOrders_RowOrder ON GsmCancelOrders(RowOrder);
+CREATE INDEX IF NOT EXISTS IX_GsmCancelOrders_OrderId ON GsmCancelOrders(OrderId);
+CREATE INDEX IF NOT EXISTS IX_GsmCancelOrders_AreaCode ON GsmCancelOrders(AreaCode);
+CREATE INDEX IF NOT EXISTS IX_GsmCancelOrders_VehicleNo ON GsmCancelOrders(VehicleNo);
+CREATE INDEX IF NOT EXISTS IX_GsmCancelOrders_CreatedAt ON GsmCancelOrders(CreatedAt);
+
+CREATE TABLE IF NOT EXISTS GsmTransactions (
+    Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    RowOrder INTEGER NOT NULL DEFAULT 0,
+    OrderId TEXT NOT NULL DEFAULT '',
+    Amount TEXT NOT NULL DEFAULT '0',
+    TransactionTime TEXT NOT NULL DEFAULT '',
+    FromDate TEXT NOT NULL,
+    ToDate TEXT NOT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_GsmTransactions_RowOrder ON GsmTransactions(RowOrder);
+CREATE INDEX IF NOT EXISTS IX_GsmTransactions_OrderId ON GsmTransactions(OrderId);
+CREATE INDEX IF NOT EXISTS IX_GsmTransactions_CreatedAt ON GsmTransactions(CreatedAt);
 " );
 
     // Nâng cấp database cũ: bổ sung cột ghép tài xế cho bảng cuốc mà không làm mất dữ liệu.
@@ -531,6 +621,13 @@ CREATE INDEX IF NOT EXISTS IX_AliOnlineApps_ProvinceName ON AliOnlineApps(Provin
     await EnsureColumnAsync(db, "TaxiTripArchives", "AppVehicleCode", "TEXT NOT NULL DEFAULT ''");
     await EnsureColumnAsync(db, "TaxiTripArchives", "AppTripId", "TEXT NOT NULL DEFAULT ''");
     await EnsureColumnAsync(db, "TaxiTripArchives", "AppMatchStatus", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmOrders", "CreateTime", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmOrders", "OrderTime", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmOrders", "CompletedTime", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmCancelOrders", "CreateTime", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmCancelOrders", "OrderTime", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmCancelOrders", "CompletedTime", "TEXT NOT NULL DEFAULT ''");
+    await MigrateAppTripTablesIfNeededAsync(db);
     await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_TaxiTripCurrents_AreaCode_DriverShiftStartAt ON TaxiTripCurrents(AreaCode, DriverShiftStartAt);");
     await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_TaxiTripArchives_AreaCode_DriverShiftStartAt ON TaxiTripArchives(AreaCode, DriverShiftStartAt);");
 
@@ -594,6 +691,65 @@ static async Task EnsureColumnAsync(LocalDbContext db, string tableName, string 
     await using var alter = connection.CreateCommand();
     alter.CommandText = $"ALTER TABLE \"{tableName}\" ADD COLUMN \"{columnName}\" {definition}";
     await alter.ExecuteNonQueryAsync();
+}
+
+static async Task MigrateAppTripTablesIfNeededAsync(LocalDbContext db)
+{
+    var connection = db.Database.GetDbConnection();
+    if (connection.State != System.Data.ConnectionState.Open)
+        await connection.OpenAsync();
+
+    var hasLegacyColumn = false;
+    await using (var check = connection.CreateCommand())
+    {
+        check.CommandText = "PRAGMA table_info(\"AppTripCurrents\")";
+        await using var reader = await check.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            var col = reader.GetString(1);
+            if (string.Equals(col, "GeneratedId", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(col, "VehicleDateKey", StringComparison.OrdinalIgnoreCase))
+            {
+                hasLegacyColumn = true;
+                break;
+            }
+        }
+    }
+
+    if (!hasLegacyColumn)
+        return;
+
+    await db.Database.ExecuteSqlRawAsync(@"
+CREATE TABLE AppTripCurrents_New (
+    Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, AreaCode TEXT NOT NULL, RowOrder INTEGER NOT NULL,
+    VehicleNo TEXT NOT NULL, PlateNo TEXT NOT NULL, UserName TEXT NOT NULL,
+    PickupDate TEXT NOT NULL, DropOffDate TEXT NULL, Km TEXT NOT NULL, EmptyKm TEXT NOT NULL, TotalKm TEXT NOT NULL,
+    WaitTimeMinutes TEXT NOT NULL, WaitCharge TEXT NOT NULL, Charge TEXT NOT NULL, RealCharge TEXT NOT NULL,
+    TripId TEXT NOT NULL, FromPlaceName TEXT NOT NULL, ToPlaceName TEXT NOT NULL, CreatedAt TEXT NOT NULL
+);
+INSERT INTO AppTripCurrents_New (Id, AreaCode, RowOrder, VehicleNo, PlateNo, UserName, PickupDate, DropOffDate, Km, EmptyKm, TotalKm, WaitTimeMinutes, WaitCharge, Charge, RealCharge, TripId, FromPlaceName, ToPlaceName, CreatedAt)
+SELECT Id, AreaCode, RowOrder, VehicleNo, PlateNo, UserName, PickupDate, DropOffDate, Km, EmptyKm, TotalKm, WaitTimeMinutes, WaitCharge, Charge, RealCharge, TripId, FromPlaceName, ToPlaceName, CreatedAt FROM AppTripCurrents;
+DROP TABLE AppTripCurrents;
+ALTER TABLE AppTripCurrents_New RENAME TO AppTripCurrents;
+CREATE INDEX IF NOT EXISTS IX_AppTripCurrents_AreaCode_CreatedAt ON AppTripCurrents(AreaCode, CreatedAt);
+CREATE INDEX IF NOT EXISTS IX_AppTripCurrents_AreaCode_VehicleNo_PickupDate ON AppTripCurrents(AreaCode, VehicleNo, PickupDate);
+CREATE INDEX IF NOT EXISTS IX_AppTripCurrents_AreaCode_PlateNo_PickupDate ON AppTripCurrents(AreaCode, PlateNo, PickupDate);
+
+CREATE TABLE AppTripArchives_New (
+    Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, AreaCode TEXT NOT NULL, RowOrder INTEGER NOT NULL,
+    VehicleNo TEXT NOT NULL, PlateNo TEXT NOT NULL, UserName TEXT NOT NULL,
+    PickupDate TEXT NOT NULL, DropOffDate TEXT NULL, Km TEXT NOT NULL, EmptyKm TEXT NOT NULL, TotalKm TEXT NOT NULL,
+    WaitTimeMinutes TEXT NOT NULL, WaitCharge TEXT NOT NULL, Charge TEXT NOT NULL, RealCharge TEXT NOT NULL,
+    TripId TEXT NOT NULL, FromPlaceName TEXT NOT NULL, ToPlaceName TEXT NOT NULL, CreatedAt TEXT NOT NULL, SavedAt TEXT NOT NULL
+);
+INSERT INTO AppTripArchives_New (Id, AreaCode, RowOrder, VehicleNo, PlateNo, UserName, PickupDate, DropOffDate, Km, EmptyKm, TotalKm, WaitTimeMinutes, WaitCharge, Charge, RealCharge, TripId, FromPlaceName, ToPlaceName, CreatedAt, SavedAt)
+SELECT Id, AreaCode, RowOrder, VehicleNo, PlateNo, UserName, PickupDate, DropOffDate, Km, EmptyKm, TotalKm, WaitTimeMinutes, WaitCharge, Charge, RealCharge, TripId, FromPlaceName, ToPlaceName, CreatedAt, SavedAt FROM AppTripArchives;
+DROP TABLE AppTripArchives;
+ALTER TABLE AppTripArchives_New RENAME TO AppTripArchives;
+CREATE INDEX IF NOT EXISTS IX_AppTripArchives_AreaCode_CreatedAt ON AppTripArchives(AreaCode, CreatedAt);
+CREATE INDEX IF NOT EXISTS IX_AppTripArchives_AreaCode_VehicleNo_PickupDate ON AppTripArchives(AreaCode, VehicleNo, PickupDate);
+CREATE INDEX IF NOT EXISTS IX_AppTripArchives_AreaCode_PlateNo_PickupDate ON AppTripArchives(AreaCode, PlateNo, PickupDate);
+");
 }
 
 app.MapRazorComponents<App>()

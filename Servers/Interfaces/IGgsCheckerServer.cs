@@ -17,12 +17,14 @@ public interface IGgsCheckerServer
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Thêm nhiều dòng liên tiếp bằng một lần ghi Google API.
+    /// Ghi nhiều dòng liên tiếp vào Google Sheet "Cuốc Xe Đồng Hồ (Thô)".
+    /// Mặc định (clearFromStartRowBeforePaste = true) sẽ xóa hết dữ liệu từ dòng được dán (A2:J) trở xuống trước khi dán dữ liệu mới.
     /// Trả về dòng bắt đầu và dòng kết thúc vừa ghi.
     /// </summary>
     Task<GgsCheckerAppendResult> AddRangeAsync(
         IReadOnlyList<IReadOnlyList<object?>> rows,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        bool clearFromStartRowBeforePaste = true);
 
     /// <summary>
     /// Sửa đúng vùng A:J tại một dòng cụ thể.
@@ -44,8 +46,17 @@ public interface IGgsCheckerServer
     /// </summary>
     Task<GgsCheckerAppendResult> ReplaceGpsSheetAsync(
         IReadOnlyList<IReadOnlyList<object?>> rows,
-        string spreadsheetId = "1txl9y-tck1EwE3PKVbMIROQWZ__OK09RuJuCnpK-9q0",
+        string spreadsheetId = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y",
         string sheetName = "GPS",
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Ghi dữ liệu Báo cáo cuốc khách vào Google Sheet 'Số Liệu Cuốc Khách' từ ô A2 (vùng A2:P, 16 cột).
+    /// </summary>
+    Task<GgsCheckerAppendResult> ReplaceAppTripsSheetAsync(
+        IReadOnlyList<IReadOnlyList<object?>> rows,
+        string spreadsheetId = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y",
+        string sheetName = "Số Liệu Cuốc Khách",
         CancellationToken cancellationToken = default);
 }
 

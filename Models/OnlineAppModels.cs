@@ -9,7 +9,6 @@ public sealed record OnlineVehicleInfo(
     DateTime? UpdateDate);
 
 public sealed record OnlineTripInfo(
-    string GeneratedId,
     string VehicleNo,
     string PlateNo,
     string UserName,
@@ -24,13 +23,8 @@ public sealed record OnlineTripInfo(
     decimal RealCharge,
     string TripId,
     string FromPlaceName,
-    string ToPlaceName,
-    string VehicleCode)
+    string ToPlaceName)
 {
-    public string DatePart => PickupDate.ToString("dd/MM/yyyy");
-    public string TimePart => PickupDate.ToString("HH:mm:ss");
-    public string VehicleDateKey => string.IsNullOrWhiteSpace(VehicleNo) ? string.Empty : $"{VehicleNo} - {DatePart}";
-
     public TimeSpan Duration => DropOffDate.HasValue && DropOffDate.Value >= PickupDate
         ? DropOffDate.Value - PickupDate
         : TimeSpan.Zero;

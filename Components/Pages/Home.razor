@@ -14,8 +14,17 @@
     <section class="page-header compact-page-header">
         <div>
             <div class="eyebrow">CUỐC XE</div>
-            <h1>Báo cáo đồng hồ</h1>
-            <p>Dữ liệu đồng hồ theo khu vực đang kết nối. Current cho phép thêm, sửa, xóa trực tiếp như bảng tính trước khi chốt vào Kho.</p>
+            <div class="title-with-help">
+                <h1>Báo cáo đồng hồ</h1>
+                <HelpInfoButton Title="Hướng dẫn — Báo cáo đồng hồ"
+                                Summary="Quản lý dữ liệu cuốc xe đồng hồ theo khu vực đang kết nối."
+                                Items="@(new[]
+                                {
+                                    "Kỳ dữ liệu mặc định: 05:00:00 hôm qua → 05:00:00 hôm nay.",
+                                    "Tab Current cho phép thêm, sửa, xóa trực tiếp như bảng tính trước khi bấm 'Chốt & Lưu Kho'.",
+                                    "Bấm 'Lưu GoogleSheet' để ghi dữ liệu Current lên sheet 'Cuốc Xe Đồng Hồ (Thô)' tại vùng cột A2:J."
+                                })" />
+            </div>
         </div>
         @if (Session.Area is not null)
         {
@@ -40,7 +49,6 @@
             <div class="data-toolbar">
                 <div class="report-title-desktop">
                     <h2>@Session.Area.AreaName · Báo cáo đồng hồ</h2>
-                    <p>Current: 05:00 hôm qua → 05:00 hôm nay. Chỉ nút <strong>Chốt & Lưu Kho</strong> mới thay dữ liệu lịch sử.</p>
                 </div>
                 <div class="toolbar-actions">
                     <button class="btn update" @onclick="UpdateAsync" disabled="@HasPendingEdit">

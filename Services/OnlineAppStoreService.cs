@@ -58,12 +58,18 @@ public sealed class OnlineAppStoreService
     }
 
     public async Task<int> SaveOnlineVehicleCurrentToArchiveAsync(
-        AreaContext area,
+        AreaContext? area = null,
         CancellationToken cancellationToken = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
-        var current = await db.OnlineVehicleCurrents.AsNoTracking()
-            .Where(x => x.AreaCode == area.AreaCode)
+        var query = db.OnlineVehicleCurrents.AsNoTracking();
+        var filterByArea = area is not null &&
+                           !string.IsNullOrWhiteSpace(area.AreaCode) &&
+                           !string.Equals(area.AreaCode, "ALL", StringComparison.OrdinalIgnoreCase);
+        if (filterByArea)
+            query = query.Where(x => x.AreaCode == area!.AreaCode);
+
+        var current = await query
             .OrderBy(x => x.VehicleNo)
             .ToListAsync(cancellationToken);
 
@@ -76,9 +82,12 @@ public sealed class OnlineAppStoreService
         var savedAt = VietnamClock.Now;
 
         await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
-        await db.OnlineVehicleArchives
-            .Where(x => x.AreaCode == area.AreaCode && x.CreatedAt >= dayStart && x.CreatedAt < dayEnd)
-            .ExecuteDeleteAsync(cancellationToken);
+        var deleteQuery = db.OnlineVehicleArchives
+            .Where(x => x.CreatedAt >= dayStart && x.CreatedAt < dayEnd);
+        if (filterByArea)
+            deleteQuery = deleteQuery.Where(x => x.AreaCode == area!.AreaCode);
+
+        await deleteQuery.ExecuteDeleteAsync(cancellationToken);
 
         db.OnlineVehicleArchives.AddRange(current.Select(x => new OnlineVehicleArchive
         {
@@ -99,7 +108,7 @@ public sealed class OnlineAppStoreService
     }
 
     public async Task<OnlineVehicleSnapshot> GetOnlineVehicleCurrentAsync(
-        AreaContext area,
+        AreaContext? area,
         int page = 1,
         int pageSize = 100,
         string? search = null,
@@ -112,15 +121,23 @@ public sealed class OnlineAppStoreService
         search = search?.Trim() ?? string.Empty;
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
 
-        var baseQuery = db.OnlineVehicleCurrents.AsNoTracking()
-            .Where(x => x.AreaCode == area.AreaCode);
+        var baseQuery = db.OnlineVehicleCurrents.AsNoTracking();
+        var filterByArea = area is not null &&
+                           !string.IsNullOrWhiteSpace(area.AreaCode) &&
+                           !string.Equals(area.AreaCode, "ALL", StringComparison.OrdinalIgnoreCase);
+        if (filterByArea)
+            baseQuery = baseQuery.Where(x => x.AreaCode == area!.AreaCode);
+
         var createdAt = await baseQuery.MaxAsync(x => (DateTime?)x.CreatedAt, cancellationToken);
         DateTime? savedAt = null;
         if (createdAt.HasValue)
         {
-            savedAt = await db.OnlineVehicleArchives.AsNoTracking()
-                .Where(x => x.AreaCode == area.AreaCode && x.CreatedAt == createdAt.Value)
-                .MaxAsync(x => (DateTime?)x.SavedAt, cancellationToken);
+            var archiveQuery = db.OnlineVehicleArchives.AsNoTracking()
+                .Where(x => x.CreatedAt == createdAt.Value);
+            if (filterByArea)
+                archiveQuery = archiveQuery.Where(x => x.AreaCode == area!.AreaCode);
+
+            savedAt = await archiveQuery.MaxAsync(x => (DateTime?)x.SavedAt, cancellationToken);
         }
 
         if (!string.IsNullOrWhiteSpace(search))
@@ -148,11 +165,11 @@ public sealed class OnlineAppStoreService
             .Take(pageSize)
             .ToList();
 
-        return new OnlineVehicleSnapshot(area.AreaCode, createdAt, savedAt, pagedRows, total, page, pageSize, search);
+        return new OnlineVehicleSnapshot(area?.AreaCode ?? "ALL", createdAt, savedAt, pagedRows, total, page, pageSize, search);
     }
 
     public async Task<OnlineVehicleSnapshot> GetOnlineVehicleArchiveAsync(
-        AreaContext area,
+        AreaContext? area,
         int page = 1,
         int pageSize = 100,
         string? search = null,
@@ -165,7 +182,13 @@ public sealed class OnlineAppStoreService
         search = search?.Trim() ?? string.Empty;
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
 
-        var query = db.OnlineVehicleArchives.AsNoTracking().Where(x => x.AreaCode == area.AreaCode);
+        var query = db.OnlineVehicleArchives.AsNoTracking();
+        var filterByArea = area is not null &&
+                           !string.IsNullOrWhiteSpace(area.AreaCode) &&
+                           !string.Equals(area.AreaCode, "ALL", StringComparison.OrdinalIgnoreCase);
+        if (filterByArea)
+            query = query.Where(x => x.AreaCode == area!.AreaCode);
+
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = $"%{search}%";
@@ -191,22 +214,28 @@ public sealed class OnlineAppStoreService
             .Take(pageSize)
             .ToList();
 
-        return new OnlineVehicleSnapshot(area.AreaCode, latestCreatedAt, latestSavedAt, pagedRows, total, page, pageSize, search);
+        return new OnlineVehicleSnapshot(area?.AreaCode ?? "ALL", latestCreatedAt, latestSavedAt, pagedRows, total, page, pageSize, search);
     }
 
     public async Task<IReadOnlyList<OnlineVehicleStoredRow>> GetAllOnlineVehiclesForExportAsync(
-        AreaContext area,
+        AreaContext? area,
         string tab = "current",
         string? sortBy = null,
         bool sortDesc = false,
         CancellationToken cancellationToken = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+        var filterByArea = area is not null &&
+                           !string.IsNullOrWhiteSpace(area.AreaCode) &&
+                           !string.Equals(area.AreaCode, "ALL", StringComparison.OrdinalIgnoreCase);
 
         if (!string.Equals(tab, "archive", StringComparison.OrdinalIgnoreCase))
         {
-            var currentRows = await db.OnlineVehicleCurrents.AsNoTracking()
-                .Where(x => x.AreaCode == area.AreaCode)
+            var currentQuery = db.OnlineVehicleCurrents.AsNoTracking();
+            if (filterByArea)
+                currentQuery = currentQuery.Where(x => x.AreaCode == area!.AreaCode);
+
+            var currentRows = await currentQuery
                 .Select(x => new OnlineVehicleStoredRow(
                     new OnlineVehicleInfo(x.VehicleId, x.PlateNo, x.VehicleNo, x.VehicleCode, x.GpsDate, x.UpdateDate),
                     x.CreatedAt, null))
@@ -215,8 +244,11 @@ public sealed class OnlineAppStoreService
             return ApplyOnlineVehicleSort(currentRows, sortBy, sortDesc);
         }
 
-        var archiveRows = await db.OnlineVehicleArchives.AsNoTracking()
-            .Where(x => x.AreaCode == area.AreaCode)
+        var archiveQuery = db.OnlineVehicleArchives.AsNoTracking();
+        if (filterByArea)
+            archiveQuery = archiveQuery.Where(x => x.AreaCode == area!.AreaCode);
+
+        var archiveRows = await archiveQuery
             .Select(x => new OnlineVehicleStoredRow(
                 new OnlineVehicleInfo(x.VehicleId, x.PlateNo, x.VehicleNo, x.VehicleCode, x.GpsDate, x.UpdateDate),
                 x.CreatedAt, x.SavedAt))
@@ -332,7 +364,7 @@ public sealed class OnlineAppStoreService
 
         var deduped = result.Trips
             .GroupBy(
-                x => $"{(x.GeneratedId ?? string.Empty).Trim()}|{(x.TripId ?? string.Empty).Trim()}|{(x.VehicleNo ?? string.Empty).Trim()}|{x.PickupDate:yyyyMMddHHmmss}",
+                x => $"{(x.TripId ?? string.Empty).Trim()}|{(x.VehicleNo ?? string.Empty).Trim()}|{x.PickupDate:yyyyMMddHHmmss}",
                 StringComparer.OrdinalIgnoreCase)
             .Select(g => g.Last())
             .ToList();
@@ -348,7 +380,6 @@ public sealed class OnlineAppStoreService
         {
             AreaCode = area.AreaCode,
             RowOrder = index + 1,
-            GeneratedId = x.GeneratedId,
             VehicleNo = x.VehicleNo,
             PlateNo = x.PlateNo,
             UserName = x.UserName,
@@ -364,10 +395,6 @@ public sealed class OnlineAppStoreService
             TripId = x.TripId,
             FromPlaceName = x.FromPlaceName,
             ToPlaceName = x.ToPlaceName,
-            DatePart = x.DatePart,
-            TimePart = x.TimePart,
-            VehicleDateKey = x.VehicleDateKey,
-            VehicleCode = x.VehicleCode,
             CreatedAt = createdAt
         }).ToList();
 
@@ -403,7 +430,6 @@ public sealed class OnlineAppStoreService
         {
             AreaCode = x.AreaCode,
             RowOrder = x.RowOrder,
-            GeneratedId = x.GeneratedId,
             VehicleNo = x.VehicleNo,
             PlateNo = x.PlateNo,
             UserName = x.UserName,
@@ -419,10 +445,6 @@ public sealed class OnlineAppStoreService
             TripId = x.TripId,
             FromPlaceName = x.FromPlaceName,
             ToPlaceName = x.ToPlaceName,
-            DatePart = x.DatePart,
-            TimePart = x.TimePart,
-            VehicleDateKey = x.VehicleDateKey,
-            VehicleCode = x.VehicleCode,
             CreatedAt = x.CreatedAt,
             SavedAt = savedAt
         }));
@@ -467,9 +489,9 @@ public sealed class OnlineAppStoreService
         var rows = await query.OrderBy(x => x.RowOrder)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new AppTripStoredRow(
-                new OnlineTripInfo(x.GeneratedId, x.VehicleNo, x.PlateNo, x.UserName, x.PickupDate,
+                new OnlineTripInfo(x.VehicleNo, x.PlateNo, x.UserName, x.PickupDate,
                     x.DropOffDate, x.Km, x.EmptyKm, x.TotalKm, x.WaitTimeMinutes, x.WaitCharge, x.Charge,
-                    x.RealCharge, x.TripId, x.FromPlaceName, x.ToPlaceName, x.VehicleCode),
+                    x.RealCharge, x.TripId, x.FromPlaceName, x.ToPlaceName),
                 x.CreatedAt, null))
             .ToListAsync(cancellationToken);
 
@@ -508,15 +530,49 @@ public sealed class OnlineAppStoreService
         var rows = await query.OrderByDescending(x => x.CreatedAt).ThenBy(x => x.RowOrder)
             .Skip((page - 1) * pageSize).Take(pageSize)
             .Select(x => new AppTripStoredRow(
-                new OnlineTripInfo(x.GeneratedId, x.VehicleNo, x.PlateNo, x.UserName, x.PickupDate,
+                new OnlineTripInfo(x.VehicleNo, x.PlateNo, x.UserName, x.PickupDate,
                     x.DropOffDate, x.Km, x.EmptyKm, x.TotalKm, x.WaitTimeMinutes, x.WaitCharge, x.Charge,
-                    x.RealCharge, x.TripId, x.FromPlaceName, x.ToPlaceName, x.VehicleCode),
+                    x.RealCharge, x.TripId, x.FromPlaceName, x.ToPlaceName),
                 x.CreatedAt, x.SavedAt))
             .ToListAsync(cancellationToken);
 
         var fromAt = (latestCreatedAt ?? VietnamClock.Now).Date.AddDays(-1).AddHours(5);
         var toAt = (latestCreatedAt ?? VietnamClock.Now).Date.AddHours(5);
         return new AppTripSnapshot(area.AreaCode, latestCreatedAt, latestSavedAt, fromAt, toAt, rows, total, page, pageSize, search);
+    }
+
+    public async Task<IReadOnlyList<AppTripStoredRow>> GetAllAppTripsForExportAsync(
+        AreaContext area,
+        string tab = "current",
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+
+        if (!string.Equals(tab, "archive", StringComparison.OrdinalIgnoreCase))
+        {
+            return await db.AppTripCurrents.AsNoTracking()
+                .Where(x => x.AreaCode == area.AreaCode)
+                .OrderBy(x => x.RowOrder)
+                .Select(x => new AppTripStoredRow(
+                    new OnlineTripInfo(
+                        x.VehicleNo, x.PlateNo, x.UserName, x.PickupDate,
+                        x.DropOffDate, x.Km, x.EmptyKm, x.TotalKm, x.WaitTimeMinutes,
+                        x.WaitCharge, x.Charge, x.RealCharge, x.TripId, x.FromPlaceName, x.ToPlaceName),
+                    x.CreatedAt, null))
+                .ToListAsync(cancellationToken);
+        }
+
+        return await db.AppTripArchives.AsNoTracking()
+            .Where(x => x.AreaCode == area.AreaCode)
+            .OrderByDescending(x => x.CreatedAt)
+            .ThenBy(x => x.RowOrder)
+            .Select(x => new AppTripStoredRow(
+                new OnlineTripInfo(
+                    x.VehicleNo, x.PlateNo, x.UserName, x.PickupDate,
+                    x.DropOffDate, x.Km, x.EmptyKm, x.TotalKm, x.WaitTimeMinutes,
+                    x.WaitCharge, x.Charge, x.RealCharge, x.TripId, x.FromPlaceName, x.ToPlaceName),
+                x.CreatedAt, x.SavedAt))
+            .ToListAsync(cancellationToken);
     }
 
     private static decimal RoundKm(decimal value) =>

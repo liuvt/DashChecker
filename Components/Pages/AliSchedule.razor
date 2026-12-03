@@ -14,11 +14,17 @@
     <section class="page-header compact-page-header">
         <div>
             <div class="eyebrow">VẬN HÀNH &amp; LIÊN KẾT • ALI AUTO-SYNC &amp; LOCAL SQLITE</div>
-            <h1>Chạy Ali (Hẹn giờ) — Lưu Database Cục bộ &amp; Google Sheet</h1>
-            <p>
-                Chạy hẹn giờ tự động <strong>1 lần hàng ngày</strong> theo mốc thời gian có sẵn hoặc <strong>Load dữ liệu trực tiếp</strong> từ <strong>Ali (admin.nhaxeviet.vn)</strong> lưu vào <strong>7 bảng SQLite cục bộ</strong>.
-                Chỉ khi bấm nút <strong>"⇧ Nhập vào Google Sheet"</strong> dữ liệu mới được đẩy lên Google Sheet.
-            </p>
+            <div class="title-with-help">
+                <h1>Chạy Ali (Hẹn giờ)</h1>
+                <HelpInfoButton Title="Hướng dẫn — Chạy Ali (Hẹn giờ & Đồng bộ SQLite)"
+                                Summary="Tự động hoặc chủ động đồng bộ 7 bảng dữ liệu từ Ali (admin.nhaxeviet.vn) về Database SQLite cục bộ."
+                                Items="@(new[]
+                                {
+                                    "Chạy hẹn giờ tự động 1 lần hàng ngày theo mốc thời gian có sẵn, chỉ gọi API và lưu vào 7 bảng SQLite cục bộ.",
+                                    "Nút '⚡ Chạy Đồng Bộ' gọi lần lượt cả 7 endpoint từ Ali và lưu vào SQLite (tự động kiểm tra ngày tạo & ID để cập nhật, không lưu chồng).",
+                                    "Giao diện hiển thị trực tiếp từ Database SQLite để tăng tốc. Chỉ khi bấm '⇧ Nhập vào Google Sheet' dữ liệu mới được đẩy lên Google Sheet."
+                                })" />
+            </div>
         </div>
         <div class="status-group">
             <span class="ali-worker-pill @(AliWorker.IsRunning ? "running" : "stopped")">

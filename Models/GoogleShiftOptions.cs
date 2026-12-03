@@ -2,7 +2,7 @@ namespace DashChecker.Models;
 
 public sealed class GoogleShiftOptions
 {
-    public string SpreadsheetId { get; set; } = "169wRJ7BvJxH7bAuQwebYA16WGSKTYo0oJSM0gcwf5U0";
+    public string SpreadsheetId { get; set; } = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y";
     public int Gid { get; set; } = 0;
     public string SheetName { get; set; } = "QL_LEN_XUONG_CA";
     public int TimeoutSeconds { get; set; } = 180;

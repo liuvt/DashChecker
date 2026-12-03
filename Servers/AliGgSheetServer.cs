@@ -17,7 +17,7 @@ namespace DashChecker.Servers;
 public sealed class AliGgSheetServer
 {
     private const string ApplicationName = "GoogleSheetWithToan";
-    private const string DefaultSpreadsheetId = "1LrZoup8C2JnOmCqB9pzjlU5nKDTy_qgLUEYlKO8moME";
+    private const string DefaultSpreadsheetId = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y";
 
     public const string SheetAppKhachHang = "APP KHÁCH HÀNG";
     public const string SheetKhuyenMai = "KHUYẾN MÃI";

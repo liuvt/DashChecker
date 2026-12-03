@@ -11,9 +11,9 @@
 
 <div class="Ali-panel">
     <!-- Top Header & Quick Links -->
-    <div class="Ali-banner">
+    <div class="Ali-banner" style="padding:10px 14px">
         <div class="Ali-banner-left">
-            <div class="Ali-title-row">
+            <div class="Ali-title-row" style="margin-bottom:0">
                 <span class="Ali-badge">Ali • ADMIN.NHAXEVIET.VN · LƯU CỤC BỘ SQLITE</span>
                 <span class="Ali-cookie-pill @(Ali.IsConnected ? "ok" : "warn")">
                     Liên kết Ali: @(Ali.IsConnected ? $"{Ali.ConnectedUserName} ({Ali.FirstCookieName})" : "Chưa kết nối")
@@ -22,9 +22,16 @@
                     <span class="status-dot @(AliWorker.IsRunning ? "pulse" : "")"></span>
                     Hẹn giờ 1 lần/ngày: @(AliWorker.IsRunning ? $"ĐANG CHẠY ({AliWorker.SelectedPresetKey})" : "ĐANG DỪNG")
                 </span>
+                <HelpInfoButton Title="Hướng dẫn — Bộ điều khiển Ali (7 Bảng SQLite & Google Sheet)"
+                                Summary="Quản lý hẹn giờ tự động 1 lần/ngày, chạy đồng bộ 7 endpoint về SQLite cục bộ và nhập lên Google Sheet."
+                                Items="@(new[]
+                                {
+                                    "Dữ liệu gọi từ API hoặc chạy hẹn giờ hàng ngày được lưu vào 7 bảng SQLite cục bộ (AliOrders, AliPromotes, AliCancelOrders, AliSwitchboards, AliPartnerGsms, AliPartnerVnPays, AliOnlineApps).",
+                                    "Khi đẩy vào Database Local, hệ thống tự động kiểm tra ngày tạo & mã đơn nguồn để cập nhật/xóa bản ghi cũ, không lưu chồng.",
+                                    "Giao diện hiển thị trực tiếp từ Database SQLite cục bộ mà không gọi lại API để tăng tốc.",
+                                    "Chỉ khi bấm nút '⇧ Nhập vào Google Sheet' dữ liệu mới được ghi đè lên Google Sheet."
+                                })" />
             </div>
-            <h3>Tích hợp Ali — Lưu cục bộ SQLite (7 Bảng) &amp; Nhập Google Sheet Theo Yêu Cầu</h3>
-            <p>Dữ liệu gọi từ API hoặc chạy hẹn giờ hàng ngày được lưu vào <strong>7 bảng SQLite cục bộ</strong> (không tự ý đẩy lên Google Sheet). Chỉ khi bấm nút <strong>"⇧ Nhập vào Google Sheet"</strong> mới ghi lên Google Sheet.</p>
         </div>
         <div class="Ali-banner-actions">
             @if (!ShowScheduler)
@@ -52,9 +59,8 @@
             <!-- 1. Chạy hẹn giờ tự động 1 lần/ngày theo mốc thời gian có sẵn → Lưu SQLite cục bộ -->
             <div class="Ali-box" style="margin-bottom:16px">
                 <div class="Ali-box-header">
-                    <div>
+                    <div class="title-with-help">
                         <h4>1. Chạy Ali (Hẹn giờ tự động 1 lần/ngày → Lưu Database SQLite cục bộ)</h4>
-                        <span>Tự động gọi API ca 05:00:00 hôm qua → 05:00:00 hôm nay theo mốc thời gian có sẵn (1 lần/ngày) và lưu vào 7 bảng SQLite cục bộ — không tự ý đẩy Google Sheet</span>
                     </div>
                     <span class="link-status-badge @(AliWorker.IsRunning ? "connected" : "disconnected")">
                         <span class="status-dot @(AliWorker.IsRunning ? "pulse" : "")"></span>
@@ -122,9 +128,8 @@
         <!-- 2. Bộ lọc Thời gian, Tỉnh/Khu vực, Chạy Đồng Bộ lưu SQLite cục bộ & Hiển thị từ Database -->
         <div class="Ali-box Ali-search-box">
             <div class="Ali-box-header">
-                <div>
+                <div class="title-with-help">
                     <h4>@(ShowScheduler ? "2. Chạy Đồng Bộ (7 Endpoint → Database SQLite) & Hiển thị từ Database" : "Tra cứu dữ liệu từ Database SQLite & Nhập vào Google Sheet")</h4>
-                    <span>Giao diện hiển thị trực tiếp từ <strong>Database SQLite cục bộ</strong> (không gọi lại API để tăng tốc). Bấm <strong>"⚡ Chạy Đồng Bộ"</strong> khi cần gọi lần lượt các endpoint lưu mới vào Database.</span>
                 </div>
                 <div class="Ali-presets">
                     <button type="button" class="mini-btn" @onclick="SetPresetStandardShift" disabled="@_busy">Ca chuẩn (05:00:00 hôm qua → 05:00:00 hôm nay)</button>

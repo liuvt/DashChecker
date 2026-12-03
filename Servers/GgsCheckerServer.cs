@@ -23,6 +23,10 @@ public sealed class GgsCheckerServer : IGgsCheckerServer, IDisposable
     private const string GpsStartColumn = "A";
     private const string GpsEndColumn = "H";
 
+    private const int AppTripColumnCount = 16;
+    private const string AppTripStartColumn = "A";
+    private const string AppTripEndColumn = "P";
+
     private readonly SheetsService _sheetsService;
     private readonly GgsDashCheckerOptions _options;
     private readonly SemaphoreSlim _writeLock = new(1, 1);
@@ -76,17 +80,17 @@ public sealed class GgsCheckerServer : IGgsCheckerServer, IDisposable
     {
         var result = await AddRangeAsync(
             new List<IReadOnlyList<object?>> { values },
-            cancellationToken);
+            cancellationToken,
+            clearFromStartRowBeforePaste: false);
         return result.StartRow;
     }
 
     public async Task<GgsCheckerAppendResult> AddRangeAsync(
         IReadOnlyList<IReadOnlyList<object?>> rows,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool clearFromStartRowBeforePaste = true)
     {
         ArgumentNullException.ThrowIfNull(rows);
-        if (rows.Count == 0)
-            return new GgsCheckerAppendResult(0, 0, 0);
 
         foreach (var row in rows)
             ValidateInput(row);
@@ -94,27 +98,42 @@ public sealed class GgsCheckerServer : IGgsCheckerServer, IDisposable
         await _writeLock.WaitAsync(cancellationToken);
         try
         {
-            var targetRow = await GetNextAppendRowAsync(cancellationToken);
+            var targetRow = clearFromStartRowBeforePaste
+                ? StartRow
+                : await GetNextAppendRowAsync(cancellationToken);
+
+            var requiredLastRow = Math.Max(targetRow, targetRow + rows.Count - 1);
+            var actualSheetTitle = await EnsureSheetWithHeadersAsync(
+                _options.SpreadsheetId,
+                _options.SheetName,
+                requiredLastRow,
+                [
+                    "Số hiệu", "Biển số", "Bắt đầu", "Kết thúc", "KM có khách",
+                    "KM rỗng", "Tổng KM", "Thành tiền", "Điểm đầu", "Điểm cuối"
+                ],
+                "A1:J1",
+                cancellationToken);
+
+            // Trước khi dán: Mặc định xóa toàn bộ dữ liệu Google Sheet từ dòng bắt đầu được dán (A{targetRow}:J) trở xuống.
+            var clearRange = $"'{EscapeSheetName(actualSheetTitle)}'!{StartColumn}{targetRow}:{EndColumn}";
+            await _sheetsService.ltvClearSheetValuesAsync(
+                _options.SpreadsheetId,
+                clearRange,
+                cancellationToken);
+
+            if (rows.Count == 0)
+                return new GgsCheckerAppendResult(targetRow, targetRow, 0);
+
             var endRow = targetRow + rows.Count - 1;
-            await EnsureRowCapacityAsync(_options.SpreadsheetId, _options.SheetName, endRow, createIfMissing: false, cancellationToken);
-
-            // Không ghi đè nếu trong lúc xác định vị trí có dữ liệu/công thức mới phát sinh.
-            while (await RangeHasDataAsync(targetRow, endRow, cancellationToken))
-            {
-                targetRow = await GetNextAppendRowAsync(cancellationToken);
-                endRow = targetRow + rows.Count - 1;
-                await EnsureRowCapacityAsync(_options.SpreadsheetId, _options.SheetName, endRow, createIfMissing: false, cancellationToken);
-            }
-
             var values = rows
                 .Select(row => (IList<object>)NormalizeValues(row))
                 .ToList();
 
             var body = new ValueRange { Values = values };
-            var range = $"'{EscapeSheetName(_options.SheetName)}'!{StartColumn}{targetRow}:{EndColumn}{endRow}";
+            var writeRange = $"'{EscapeSheetName(actualSheetTitle)}'!{StartColumn}{targetRow}:{EndColumn}{endRow}";
 
             await _sheetsService.UpdateSheetValuesAsync(
-                _options.SpreadsheetId, range, body, cancellationToken);
+                _options.SpreadsheetId, writeRange, body, cancellationToken);
 
             return new GgsCheckerAppendResult(targetRow, endRow, rows.Count);
         }
@@ -126,14 +145,14 @@ public sealed class GgsCheckerServer : IGgsCheckerServer, IDisposable
 
     public async Task<GgsCheckerAppendResult> ReplaceGpsSheetAsync(
         IReadOnlyList<IReadOnlyList<object?>> rows,
-        string spreadsheetId = "1txl9y-tck1EwE3PKVbMIROQWZ__OK09RuJuCnpK-9q0",
+        string spreadsheetId = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y",
         string sheetName = "GPS",
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(rows);
 
         var targetSpreadsheetId = string.IsNullOrWhiteSpace(spreadsheetId)
-            ? "1txl9y-tck1EwE3PKVbMIROQWZ__OK09RuJuCnpK-9q0"
+            ? "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y"
             : spreadsheetId.Trim();
         var targetSheetName = string.IsNullOrWhiteSpace(sheetName)
             ? "GPS"
@@ -168,6 +187,68 @@ public sealed class GgsCheckerServer : IGgsCheckerServer, IDisposable
 
             var body = new ValueRange { Values = values };
             var writeRange = $"'{EscapeSheetName(actualSheetTitle)}'!{GpsStartColumn}{StartRow}:{GpsEndColumn}{endRow}";
+
+            await _sheetsService.UpdateSheetValuesAsync(
+                targetSpreadsheetId,
+                writeRange,
+                body,
+                cancellationToken);
+
+            return new GgsCheckerAppendResult(StartRow, endRow, rows.Count);
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    public async Task<GgsCheckerAppendResult> ReplaceAppTripsSheetAsync(
+        IReadOnlyList<IReadOnlyList<object?>> rows,
+        string spreadsheetId = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y",
+        string sheetName = "Số Liệu Cuốc Khách",
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+
+        var targetSpreadsheetId = string.IsNullOrWhiteSpace(spreadsheetId)
+            ? "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y"
+            : spreadsheetId.Trim();
+        var targetSheetName = string.IsNullOrWhiteSpace(sheetName)
+            ? "Số Liệu Cuốc Khách"
+            : sheetName.Trim();
+
+        await _writeLock.WaitAsync(cancellationToken);
+        try
+        {
+            var requiredLastRow = Math.Max(StartRow, StartRow + rows.Count - 1);
+            var actualSheetTitle = await EnsureSheetWithHeadersAsync(
+                targetSpreadsheetId,
+                targetSheetName,
+                requiredLastRow,
+                [
+                    "Số tài", "Biển số", "App User", "Bắt đầu", "Kết thúc",
+                    "KM khách", "KM rỗng", "Tổng KM", "Chờ (phút)", "Phí chờ",
+                    "Cước", "Thực thu", "Trip ID", "Điểm đầu", "Điểm cuối", "Thời gian tạo"
+                ],
+                "A1:P1",
+                cancellationToken);
+
+            var clearRange = $"'{EscapeSheetName(actualSheetTitle)}'!{AppTripStartColumn}{StartRow}:{AppTripEndColumn}";
+            await _sheetsService.ltvClearSheetValuesAsync(
+                targetSpreadsheetId,
+                clearRange,
+                cancellationToken);
+
+            if (rows.Count == 0)
+                return new GgsCheckerAppendResult(StartRow, StartRow, 0);
+
+            var endRow = StartRow + rows.Count - 1;
+            var values = rows
+                .Select(row => (IList<object>)NormalizeValues(row, AppTripColumnCount))
+                .ToList();
+
+            var body = new ValueRange { Values = values };
+            var writeRange = $"'{EscapeSheetName(actualSheetTitle)}'!{AppTripStartColumn}{StartRow}:{AppTripEndColumn}{endRow}";
 
             await _sheetsService.UpdateSheetValuesAsync(
                 targetSpreadsheetId,
@@ -297,6 +378,92 @@ public sealed class GgsCheckerServer : IGgsCheckerServer, IDisposable
             await _sheetsService.UpdateSheetValuesAsync(
                 spreadsheetId,
                 $"'{EscapeSheetName(sheetName)}'!A1:H1",
+                headerBody,
+                cancellationToken);
+
+            return sheetName;
+        }
+
+        if (sheet.Properties?.SheetId is not int sheetId)
+            throw new InvalidOperationException($"Không tìm thấy Sheet '{sheetName}'.");
+
+        var actualTitle = sheet.Properties.Title ?? sheetName;
+        var currentRowCount = sheet.Properties.GridProperties?.RowCount ?? 0;
+        if (requiredLastRow <= currentRowCount)
+            return actualTitle;
+
+        var body = new BatchUpdateSpreadsheetRequest
+        {
+            Requests = new List<Request>
+            {
+                new()
+                {
+                    AppendDimension = new AppendDimensionRequest
+                    {
+                        SheetId = sheetId,
+                        Dimension = "ROWS",
+                        Length = requiredLastRow - currentRowCount
+                    }
+                }
+            }
+        };
+
+        await _sheetsService.Spreadsheets.BatchUpdate(body, spreadsheetId)
+            .ExecuteAsync(cancellationToken);
+
+        return actualTitle;
+    }
+
+    private async Task<string> EnsureSheetWithHeadersAsync(
+        string spreadsheetId,
+        string sheetName,
+        int requiredLastRow,
+        IList<object> headers,
+        string headerRange,
+        CancellationToken cancellationToken)
+    {
+        var get = _sheetsService.Spreadsheets.Get(spreadsheetId);
+        get.Fields = "sheets.properties(sheetId,title,gridProperties.rowCount)";
+        var spreadsheet = await get.ExecuteAsync(cancellationToken);
+
+        var sheet = spreadsheet.Sheets?.FirstOrDefault(x =>
+            string.Equals(x.Properties?.Title, sheetName, StringComparison.OrdinalIgnoreCase));
+
+        if (sheet is null)
+        {
+            var addSheetBatch = new BatchUpdateSpreadsheetRequest
+            {
+                Requests = new List<Request>
+                {
+                    new()
+                    {
+                        AddSheet = new AddSheetRequest
+                        {
+                            Properties = new SheetProperties
+                            {
+                                Title = sheetName,
+                                GridProperties = new GridProperties
+                                {
+                                    RowCount = Math.Max(1000, requiredLastRow + 100),
+                                    ColumnCount = 26
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+
+            await _sheetsService.Spreadsheets.BatchUpdate(addSheetBatch, spreadsheetId)
+                .ExecuteAsync(cancellationToken);
+
+            var headerBody = new ValueRange
+            {
+                Values = new List<IList<object>> { headers }
+            };
+
+            await _sheetsService.UpdateSheetValuesAsync(
+                spreadsheetId,
+                $"'{EscapeSheetName(sheetName)}'!{headerRange}",
                 headerBody,
                 cancellationToken);
 

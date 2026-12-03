@@ -6,6 +6,7 @@
 @inject AliService Ali
 @inject AliGgSheetServer AliSheetServer
 @inject AliWorkerService AliWorker
+@inject GsmService Gsm
 @inject AppSessionService Session
 @inject NavigationManager Navigation
 @implements IDisposable
@@ -16,15 +17,21 @@
     <section class="page-header compact-page-header">
         <div>
             <div class="eyebrow">HỆ THỐNG • UNIFIED ACCOUNT &amp; API LINK CENTER</div>
-            <h1>Quản lý Tài khoản Liên kết — SkySoft &amp; Ali</h1>
-            <p>
-                Quản lý tập trung toàn bộ liên kết <strong>SkySoft</strong> (Authentication App &amp; API GPS Online đa khu vực) và tài khoản <strong>Ali (admin.nhaxeviet.vn)</strong>.
-                Khi đã đăng nhập tại đây, các màn hình <strong>App Khách Hàng</strong> và <strong>Báo cáo</strong> tự động sử dụng phiên đã kết nối mà không cần đăng nhập lại.
-            </p>
+            <div class="title-with-help">
+                <h1>Quản lý Tài khoản Liên kết — SkySoft, Ali &amp; CheckerGSM</h1>
+                <HelpInfoButton Title="Hướng dẫn — Trung tâm Quản lý Tài khoản Liên kết"
+                                Summary="Quản lý tập trung toàn bộ tài khoản liên kết SkySoft, Ali và CheckerGSM (Xanh SM Admin)."
+                                Items="@(new[]
+                                {
+                                    "SkySoft (Đa khu vực): Cấu hình đồng thời Authentication App (go.skysoft.vn) và API GPS Online (data.skysoft.vn). Bấm vào thẻ tài khoản ở thanh bên trái để chuyển khu vực làm việc.",
+                                    "Ali (admin.nhaxeviet.vn): Lưu phiên đăng nhập 9 tỉnh dùng chung cho Chạy Ali (Hẹn giờ) và App Khách Hàng.",
+                                    "CheckerGSM (Xanh SM Admin): Xác thực OTP hoặc dán Bearer Token một lần để dùng chung cho các bảng GSM tại /app-management."
+                                })" />
+            </div>
         </div>
         <div class="status-group">
             <span class="area-pill">
-                SkySoft: @_accounts.Count(x => x.IsConnected)/@_accounts.Count · Ali: @(Ali.IsConnected ? "Connected" : "Offline")
+                SkySoft: @_accounts.Count(x => x.IsConnected)/@_accounts.Count · Ali: @(Ali.IsConnected ? "Connected" : "Offline") · GSM: @(Gsm.IsConnected ? "Connected" : "Config")
             </span>
         </div>
     </section>
@@ -33,7 +40,6 @@
         <div class="data-toolbar">
             <div>
                 <h2>Trung tâm Quản lý Tài khoản Liên kết</h2>
-                <p>Mỗi tài khoản trên thanh điều hướng bên trái được đồng bộ trực tiếp từ trạng thái Connect tại trang này.</p>
             </div>
             <div class="toolbar-actions">
                 <button class="btn secondary" @onclick="BeginAddAccount" disabled="@_busy">
@@ -100,8 +106,8 @@
 
         <div class="data-tabs">
             <button class="data-tab @(_activeTab == "all" ? "active" : "")" @onclick='() => SwitchTabAsync("all")'>
-                Tất cả Liên kết (SkySoft &amp; Ali)
-                <span class="tab-count">@(_accounts.Count + 1)</span>
+                Tất cả Liên kết (SkySoft, Ali &amp; GSM)
+                <span class="tab-count">@(_accounts.Count + 2)</span>
             </button>
             <button class="data-tab @(_activeTab == "skysoft" ? "active" : "")" @onclick='() => SwitchTabAsync("skysoft")'>
                 SkySoft (Toàn bộ liên kết khu vực)
@@ -111,15 +117,158 @@
                 Ali — Module tích hợp (App Khách Hàng)
                 <span class="tab-count">@(Ali.IsConnected ? "ON" : "OFF")</span>
             </button>
+            <button class="data-tab @(_activeTab == "gsm" ? "active" : "")" @onclick='() => SwitchTabAsync("gsm")'>
+                CheckerGSM — Xanh SM Admin
+                <span class="tab-count">@(Gsm.IsConnected ? "ON" : "CFG")</span>
+            </button>
             <button class="data-tab @(_activeTab == "vehicles" ? "active" : "")" @onclick='() => SwitchTabAsync("vehicles")'>
                 Nhóm Dữ liệu chung (Biển số - Số hiệu)
                 <span class="tab-count">@(_registryPage?.TotalUniqueVehicles ?? 0)</span>
             </button>
         </div>
 
-        @if (_activeTab is "all" or "ali" or "skysoft")
+        @if (_activeTab is "all" or "ali" or "gsm" or "skysoft")
         {
             <div class="link-accounts-container">
+                @if (_activeTab is "all" or "gsm")
+                {
+                    <!-- KHỐI GSM: LIÊN KẾT CHECKERGSM (XANH SM ADMIN - ADMIN-API.VN.GSM-API.NET) -->
+                    <div class="link-provider-section">
+                        <div class="link-provider-section-head">
+                            <div>
+                                <span class="provider-pill ali" style="background:#059669;color:#fff">CHECKERGSM • XANH SM ADMIN</span>
+                                <div class="title-with-help">
+                                    <h3>Liên kết Tài khoản CheckerGSM — Xanh SM Admin Portal</h3>
+                                    <HelpInfoButton Title="Hướng dẫn — Liên kết CheckerGSM (Xanh SM Admin)"
+                                                    Summary="Xác thực và lưu Bearer Token kết nối với admin-api.vn.gsm-api.net."
+                                                    Items="@(new[]
+                                                    {
+                                                        "Cách 1 (OTP): Nhập Email & Password → bấm '1. Gửi OTP' → nhập mã OTP 6 số nhận qua email → bấm '2. Verify OTP & Lưu Connect'.",
+                                                        "Cách 2 (Token): Dán trực tiếp chuỗi 'Bearer ...' vào ô Bearer Access Token rồi bấm 'Lưu Config / Bearer Token'.",
+                                                        "Khi đã có thông tin kết nối tại đây thì không cần add lại ở các màn hình /app-management."
+                                                    })" />
+                                </div>
+                            </div>
+                            <div class="link-provider-head-actions">
+                                <button type="button" class="btn secondary compact" @onclick='() => Navigation.NavigateTo("/app-management/gsm-orders")'>
+                                    <span>🟢 Mở GSM - Đơn hoàn thành</span>
+                                </button>
+                                <button type="button" class="btn ghost compact" @onclick='() => Navigation.NavigateTo("/app-management/gsm-cancel-orders")'>
+                                    <span>🚫 Mở GSM - Đơn hủy</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="link-account-card ali-account-card @(Gsm.IsConnected ? "connected" : "disconnected")">
+                            <div class="link-card-head">
+                                <div class="link-area-badge-group">
+                                    <span class="account-area-code link-area-code ali-badge-code" style="background:#059669">GSM</span>
+                                    <div>
+                                        <div class="link-title-row">
+                                            <strong>Tài khoản Xanh SM Admin (@Gsm.ConnectedEmail)</strong>
+                                            <span class="active-session-pill ali-pill">Lưu SQLite: GsmOrders · GsmCancelOrders · GsmTransactions</span>
+                                        </div>
+                                        <small>@Gsm.StatusMessage</small>
+                                    </div>
+                                </div>
+                                <div class="content-status @(Gsm.IsConnected ? "online" : "offline")">
+                                    <span class="status-dot @(Gsm.IsConnected ? "pulse" : "")"></span>
+                                    @(Gsm.IsConnected ? "Connected" : "Chưa có Token")
+                                </div>
+                            </div>
+
+                            <div class="link-card-body ali-card-body-grid">
+                                <div class="link-section-box">
+                                    <div class="link-section-title">
+                                        <span>1. Thông tin Tài khoản &amp; Xác thực OTP (admin-api.vn.gsm-api.net)</span>
+                                        <span class="config-badge @(Gsm.HasSavedConfig ? "ok" : "warn")">
+                                            @(Gsm.HasSavedConfig ? "Đã có thông tin (Không cần add lại)" : "Chưa lưu")
+                                        </span>
+                                    </div>
+
+                                    <div class="link-form-grid two-cols" style="margin-top:8px">
+                                        <label class="field">
+                                            <span>Email Admin</span>
+                                            <input class="grid-input" @bind="_gsmInput.Email" placeholder="cskh.ntst@namthanggroup.vn" disabled="@_connectingGsm" />
+                                        </label>
+                                        <label class="field">
+                                            <span>Mật khẩu (Password)</span>
+                                            <div class="ALI-pass-wrap">
+                                                <input class="grid-input"
+                                                       type="@(_showGsmPassword ? "text" : "password")"
+                                                       @bind="_gsmInput.Password"
+                                                       placeholder="Nhập mật khẩu GSM..."
+                                                       disabled="@_connectingGsm" />
+                                                <button type="button" class="mini-btn" @onclick="() => _showGsmPassword = !_showGsmPassword">
+                                                    @(_showGsmPassword ? "Ẩn" : "Hiện")
+                                                </button>
+                                            </div>
+                                        </label>
+                                    </div>
+
+                                    <div class="link-form-grid two-cols" style="margin-top:8px">
+                                        <label class="field">
+                                            <span>Mã OTP 6 số (Nhận qua Email sau khi bấm Gửi OTP)</span>
+                                            <input class="grid-input" @bind="_gsmInput.OtpCode" placeholder="Nhập 6 số OTP..." disabled="@_connectingGsm" />
+                                        </label>
+                                        <label class="field">
+                                            <span>Partner ID (Nam Thắng Nhượng Quyền)</span>
+                                            <input class="grid-input" @bind="_gsmInput.PartnerId" placeholder="468924b5-2f17-4173-8995-52a1abf9a114" disabled="@_connectingGsm" />
+                                        </label>
+                                    </div>
+                                </div>
+
+                                <div class="link-section-box">
+                                    <div class="link-section-title">
+                                        <span>2. Bearer Access Token &amp; Trạng thái Liên kết</span>
+                                        <span class="config-badge @(Gsm.IsConnected ? "ok" : "warn")">
+                                            @(Gsm.IsConnected ? "Token Sẵn Sàng" : "Chưa có Token")
+                                        </span>
+                                    </div>
+
+                                    <label class="field" style="margin-top:8px">
+                                        <span>Bearer Access Token (Tự động lưu khi Verify OTP hoặc dán trực tiếp vào đây)</span>
+                                        <input class="grid-input" @bind="_gsmInput.AccessToken" placeholder="Bearer eyJhbGciOi..." disabled="@_connectingGsm" />
+                                    </label>
+
+                                    <div class="link-kv-grid" style="margin-top:10px">
+                                        <div>
+                                            <span>Bảng SQLite cục bộ</span>
+                                            <strong>GsmOrders · GsmCancelOrders · GsmTransactions</strong>
+                                        </div>
+                                        <div>
+                                            <span>Cập nhật kết nối lần cuối</span>
+                                            <strong>@(Gsm.LastConnectedAt?.ToString("dd/MM/yyyy HH:mm:ss") ?? "—")</strong>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="link-card-foot">
+                                <div class="link-foot-left" style="flex-wrap:wrap;gap:8px">
+                                    <button type="button" class="btn primary compact" @onclick="SendGsmOtpAsync" disabled="@_busy">
+                                        <span>✉ 1. Gửi OTP</span>
+                                    </button>
+                                    <button type="button" class="btn save compact" @onclick="VerifyGsmOtpAsync" disabled="@(_busy || string.IsNullOrWhiteSpace(_gsmInput.OtpCode))">
+                                        <span>✓ 2. Verify OTP &amp; Lưu Connect</span>
+                                    </button>
+                                    <button type="button" class="btn secondary compact" @onclick="SaveGsmConfigAsync" disabled="@_busy">
+                                        <span>💾 Lưu Config / Bearer Token</span>
+                                    </button>
+                                    <button type="button" class="btn ghost compact" @onclick="DirectLoginGsmAsync" disabled="@_busy">
+                                        <span>⚡ Login trực tiếp</span>
+                                    </button>
+                                    @if (Gsm.IsConnected)
+                                    {
+                                        <button type="button" class="btn secondary compact" @onclick="DisconnectGsmAsync" disabled="@_busy">
+                                            <span>✕ Xóa Token</span>
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                }
                 @if (_activeTab is "all" or "ali")
                 {
                     <!-- KHỐI 1: LIÊN KẾT ALI (MODULE TÍCH HỢP ALI - ADMIN.NHAXEVIET.VN) -->
@@ -127,8 +276,16 @@
                         <div class="link-provider-section-head">
                             <div>
                                 <span class="provider-pill ali">ALI • MODULE TÍCH HỢP</span>
-                                <h3>Liên kết Tài khoản Ali — Hệ thống Điều hành Ali (admin.nhaxeviet.vn)</h3>
-                                <p>Quản lý đăng nhập và trạng thái phiên kết nối tài khoản <strong>Ali</strong> dùng chung cho <strong>Chạy Ali (Hẹn giờ)</strong> và <strong>App Khách Hàng</strong> (9 tỉnh) mà không cần đăng nhập lại ở từng màn hình.</p>
+                                <div class="title-with-help">
+                                    <h3>Liên kết Tài khoản Ali — Hệ thống Điều hành Ali (admin.nhaxeviet.vn)</h3>
+                                    <HelpInfoButton Title="Hướng dẫn — Liên kết Tài khoản Ali"
+                                                    Summary="Quản lý đăng nhập và trạng thái phiên kết nối tài khoản Ali dùng chung cho 9 tỉnh."
+                                                    Items="@(new[]
+                                                    {
+                                                        "Nhập Username & Password trên admin.nhaxeviet.vn rồi bấm 'Connect / Đăng nhập Ali'.",
+                                                        "Cookie phiên được lưu tự động và dùng chung cho Chạy Ali (Hẹn giờ) và App Khách Hàng mà không cần đăng nhập lại."
+                                                    })" />
+                                </div>
                             </div>
                             <div class="link-provider-head-actions">
                                 <button type="button" class="btn secondary compact" @onclick='() => Navigation.NavigateTo("/ali-schedule")'>
@@ -209,7 +366,7 @@
 
                                     <label class="field" style="margin-top:8px">
                                         <span>Google Spreadsheet ID đích (Dùng cho Chạy Ali &amp; App Khách Hàng)</span>
-                                        <input class="grid-input" @bind="AliSheetServer.SpreadSheetId" placeholder="1LrZoup8C2JnOmCqB9pzjlU5nKDTy_qgLUEYlKO8moME" />
+                                        <input class="grid-input" @bind="AliSheetServer.SpreadSheetId" placeholder="14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y" />
                                     </label>
 
                                     <div class="link-kv-grid" style="margin-top:10px">
@@ -263,8 +420,16 @@
                         <div class="link-provider-section-head">
                             <div>
                                 <span class="provider-pill skysoft">SKYSOFT • MULTI-AREA</span>
-                                <h3>Liên kết Tài khoản &amp; API SkySoft (Toàn bộ các khu vực)</h3>
-                                <p>Quản lý đồng thời <strong>Authentication App (go.skysoft.vn)</strong> và <strong>API GPS Online (data.skysoft.vn)</strong> cho từng tỉnh/khu vực. Bấm chọn làm phiên chính hoặc bấm trực tiếp vào thẻ tài khoản đang kết nối trên thanh điều hướng bên trái để chuyển khu vực.</p>
+                                <div class="title-with-help">
+                                    <h3>Liên kết Tài khoản &amp; API SkySoft (Toàn bộ các khu vực)</h3>
+                                    <HelpInfoButton Title="Hướng dẫn — Liên kết Tài khoản & API SkySoft"
+                                                    Summary="Quản lý đồng thời Authentication App (go.skysoft.vn) và API GPS Online (data.skysoft.vn) cho từng tỉnh/khu vực."
+                                                    Items="@(new[]
+                                                    {
+                                                        "Bấm '⚡ Connect' trên từng khu vực để xác thực tài khoản và kiểm tra kết nối API.",
+                                                        "Bấm 'Chọn khu vực làm việc' hoặc bấm vào thẻ tài khoản trên thanh điều hướng bên trái để chuyển khu vực đang thao tác."
+                                                    })" />
+                                </div>
                             </div>
                             <div class="link-provider-head-actions">
                                 <button type="button" class="btn secondary compact" @onclick="BeginAddAccount" disabled="@_busy">
@@ -671,6 +836,10 @@
     private bool _connectingAli;
     private string _selectedPresetKey = "05:05:00";
 
+    private GsmConfigInputModel _gsmInput = new();
+    private bool _showGsmPassword;
+    private bool _connectingGsm;
+
     private string _vehicleSearch = string.Empty;
     private string _filterMode = "all";
     private string _areaFilter = string.Empty;
@@ -687,7 +856,7 @@
     private string? _message;
     private string? _error;
 
-    private bool _busy => _loading || _fetchingShared || _savingEditor || _connectingAccountId.HasValue || _connectingAli;
+    private bool _busy => _loading || _fetchingShared || _savingEditor || _connectingAccountId.HasValue || _connectingAli || _connectingGsm;
 
     protected override async Task OnInitializedAsync()
     {
@@ -695,6 +864,7 @@
         LinkService.Changed += OnLinkServiceChanged;
         Ali.AuthChanged += OnAliAuthChanged;
         AliWorker.StatusChanged += OnWorkerChanged;
+        Gsm.AuthChanged += OnAliAuthChanged;
         await ReloadAllAsync();
     }
 
@@ -751,6 +921,16 @@
                     password = aliSchema.User.password
                 };
             }
+
+            var gsmCfg = await Gsm.LoadOrSeedConfigAsync();
+            _gsmInput = new GsmConfigInputModel
+            {
+                AccountName = gsmCfg.AccountName,
+                Email = gsmCfg.Email,
+                Password = gsmCfg.Password,
+                PartnerId = gsmCfg.PartnerId,
+                AccessToken = gsmCfg.AccessToken
+            };
         }
         finally
         {
@@ -798,6 +978,79 @@
         _message = _error = null;
         Ali.Disconnect();
         _message = "Đã ngắt kết nối phiên Tài khoản Ali.";
+    }
+
+    private async Task SendGsmOtpAsync()
+    {
+        _message = _error = null;
+        _connectingGsm = true;
+        try
+        {
+            var res = await Gsm.SendOtpAsync(_gsmInput.Email, _gsmInput.Password, _gsmInput.PartnerId);
+            if (res.Success) _message = res.Message;
+            else _error = res.Message;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _connectingGsm = false; }
+    }
+
+    private async Task VerifyGsmOtpAsync()
+    {
+        _message = _error = null;
+        _connectingGsm = true;
+        try
+        {
+            var res = await Gsm.VerifyOtpAndConnectAsync(_gsmInput.Email, _gsmInput.OtpCode, _gsmInput.Password, _gsmInput.PartnerId);
+            if (res.Success)
+            {
+                _gsmInput.AccessToken = res.AccessToken ?? Gsm.AccessToken;
+                _gsmInput.OtpCode = string.Empty;
+                _message = res.Message;
+            }
+            else _error = res.Message;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _connectingGsm = false; }
+    }
+
+    private async Task DirectLoginGsmAsync()
+    {
+        _message = _error = null;
+        _connectingGsm = true;
+        try
+        {
+            var res = await Gsm.DirectLoginAndConnectAsync(_gsmInput.Email, _gsmInput.Password, _gsmInput.PartnerId);
+            if (res.Success)
+            {
+                _gsmInput.AccessToken = res.AccessToken ?? Gsm.AccessToken;
+                _message = res.Message;
+            }
+            else _error = res.Message;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _connectingGsm = false; }
+    }
+
+    private async Task SaveGsmConfigAsync()
+    {
+        _message = _error = null;
+        _connectingGsm = true;
+        try
+        {
+            var saved = await Gsm.SaveConfigAsync(_gsmInput);
+            _gsmInput.AccessToken = saved.AccessToken;
+            _message = saved.LastStatusMessage;
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _connectingGsm = false; }
+    }
+
+    private async Task DisconnectGsmAsync()
+    {
+        _message = _error = null;
+        await Gsm.DisconnectAsync();
+        _gsmInput.AccessToken = string.Empty;
+        _message = "Đã xóa Bearer Token phiên CheckerGSM.";
     }
 
     private void BeginAddAccount()
@@ -1142,6 +1395,7 @@
         LinkService.Changed -= OnLinkServiceChanged;
         Ali.AuthChanged -= OnAliAuthChanged;
         AliWorker.StatusChanged -= OnWorkerChanged;
+        Gsm.AuthChanged -= OnAliAuthChanged;
     }
 }
 

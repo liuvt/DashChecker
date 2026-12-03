@@ -51,6 +51,12 @@ public sealed class LocalDbContext(DbContextOptions<LocalDbContext> options)
     public DbSet<AliPartnerVnPayRecord> AliPartnerVnPays => Set<AliPartnerVnPayRecord>();
     public DbSet<AliOnlineAppRecord> AliOnlineApps => Set<AliOnlineAppRecord>();
 
+    // CheckerGSM (Xanh SM Admin Portal - admin-api.vn.gsm-api.net) local SQLite tables.
+    public DbSet<GsmLinkConfig> GsmLinkConfigs => Set<GsmLinkConfig>();
+    public DbSet<GsmOrderRecord> GsmOrders => Set<GsmOrderRecord>();
+    public DbSet<GsmCancelOrderRecord> GsmCancelOrders => Set<GsmCancelOrderRecord>();
+    public DbSet<GsmTransactionRecord> GsmTransactions => Set<GsmTransactionRecord>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var credential = modelBuilder.Entity<LocalCredential>();
@@ -347,6 +353,44 @@ public sealed class LocalDbContext(DbContextOptions<LocalDbContext> options)
         ntOnline.HasKey(x => x.Id);
         ntOnline.HasIndex(x => x.RowOrder);
         ntOnline.HasIndex(x => x.ProvinceName);
+
+        var gsmConfig = modelBuilder.Entity<GsmLinkConfig>();
+        gsmConfig.ToTable("GsmLinkConfigs");
+        gsmConfig.HasKey(x => x.Id);
+        gsmConfig.HasIndex(x => x.Email);
+
+        var gsmOrder = modelBuilder.Entity<GsmOrderRecord>();
+        gsmOrder.ToTable("GsmOrders");
+        gsmOrder.HasKey(x => x.Id);
+        gsmOrder.HasIndex(x => x.RowOrder);
+        gsmOrder.HasIndex(x => x.OrderId);
+        gsmOrder.HasIndex(x => x.AreaCode);
+        gsmOrder.HasIndex(x => x.VehicleNo);
+        gsmOrder.HasIndex(x => x.CreatedAt);
+        gsmOrder.Property(x => x.Distance).HasPrecision(18, 2);
+        gsmOrder.Property(x => x.TotalFee).HasPrecision(18, 0);
+        gsmOrder.Property(x => x.TotalPay).HasPrecision(18, 0);
+        gsmOrder.Property(x => x.Tip).HasPrecision(18, 0);
+
+        var gsmCancel = modelBuilder.Entity<GsmCancelOrderRecord>();
+        gsmCancel.ToTable("GsmCancelOrders");
+        gsmCancel.HasKey(x => x.Id);
+        gsmCancel.HasIndex(x => x.RowOrder);
+        gsmCancel.HasIndex(x => x.OrderId);
+        gsmCancel.HasIndex(x => x.AreaCode);
+        gsmCancel.HasIndex(x => x.VehicleNo);
+        gsmCancel.HasIndex(x => x.CreatedAt);
+        gsmCancel.Property(x => x.Distance).HasPrecision(18, 2);
+        gsmCancel.Property(x => x.TotalFee).HasPrecision(18, 0);
+        gsmCancel.Property(x => x.TotalPay).HasPrecision(18, 0);
+
+        var gsmTx = modelBuilder.Entity<GsmTransactionRecord>();
+        gsmTx.ToTable("GsmTransactions");
+        gsmTx.HasKey(x => x.Id);
+        gsmTx.HasIndex(x => x.RowOrder);
+        gsmTx.HasIndex(x => x.OrderId);
+        gsmTx.HasIndex(x => x.CreatedAt);
+        gsmTx.Property(x => x.Amount).HasPrecision(18, 0);
     }
 
     private static void ConfigureOnlineVehicle<TEntity>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity> row)
@@ -364,21 +408,15 @@ public sealed class LocalDbContext(DbContextOptions<LocalDbContext> options)
     private static void ConfigureAppTrip<TEntity>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity> row)
         where TEntity : class
     {
-        foreach (var name in new[] { "AreaCode", "GeneratedId", "VehicleNo", "PlateNo", "UserName", "TripId",
-                     "FromPlaceName", "ToPlaceName", "DatePart", "TimePart", "VehicleDateKey", "VehicleCode" })
+        foreach (var name in new[] { "AreaCode", "VehicleNo", "PlateNo", "UserName", "TripId", "FromPlaceName", "ToPlaceName" })
             row.Property<string>(name).IsRequired();
         row.Property<string>("AreaCode").HasMaxLength(20);
-        row.Property<string>("GeneratedId").HasMaxLength(50);
         row.Property<string>("VehicleNo").HasMaxLength(100);
         row.Property<string>("PlateNo").HasMaxLength(50);
         row.Property<string>("UserName").HasMaxLength(300);
         row.Property<string>("TripId").HasMaxLength(300);
         row.Property<string>("FromPlaceName").HasMaxLength(1000);
         row.Property<string>("ToPlaceName").HasMaxLength(1000);
-        row.Property<string>("DatePart").HasMaxLength(20);
-        row.Property<string>("TimePart").HasMaxLength(20);
-        row.Property<string>("VehicleDateKey").HasMaxLength(150);
-        row.Property<string>("VehicleCode").HasMaxLength(100);
         foreach (var name in new[] { "Km", "EmptyKm", "TotalKm", "WaitTimeMinutes" })
             row.Property<decimal>(name).HasPrecision(18, 2);
         foreach (var name in new[] { "WaitCharge", "Charge", "RealCharge" })

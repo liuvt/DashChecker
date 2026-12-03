@@ -1,5 +1,6 @@
 @page "/online-vehicles"
 @inject SkySoftAppService OnlineApi
+@inject SkySoftLinkService LinkService
 @inject OnlineAppStoreService Store
 @inject IGgsCheckerServer GgsChecker
 @inject AppSessionService Session
@@ -10,187 +11,215 @@
 <div class="page-shell">
     <section class="page-header compact-page-header">
         <div>
-            <div class="eyebrow">VẬN HÀNH • DATA.SKYSOFT.VN</div>
-            <h1>GPS Online</h1>
-            <p>Kiểm tra xe có nhận được tín hiệu GPS từ <strong>online_taxi</strong> hay không.</p>
+            <div class="eyebrow">VẬN HÀNH • DATA.SKYSOFT.VN · BẢNG ĐỊNH VỊ GPS TỔNG</div>
+            <div class="title-with-help">
+                <h1>GPS Online (Tổng thể các tài khoản liên kết)</h1>
+                <HelpInfoButton Title="Hướng dẫn — GPS Online (Bảng định vị GPS tổng)"
+                                Summary="Gọi tổng thể tất cả các tài khoản liên kết SkySoft từ API online_taxi (data.skysoft.vn) để tạo bảng định vị GPS tổng và map Biển số → Số Tài cho cuốc xe GSM."
+                                Items="@(new[]
+                                {
+                                    "Bấm '↻ Cập nhật GPS Tổng (Tất cả TK liên kết)' để gọi API online_taxi từ toàn bộ các tài khoản liên kết, gộp & lọc trùng theo Biển số.",
+                                    "Quy tắc tín hiệu: Nếu GPS Date < Ngày hiện tại 05:00:00 (hoặc không có GPS Date) thì hiển thị 'Mất tín hiệu'; ngược lại hiển thị 'Có tín hiệu'.",
+                                    "Bảng GPS tổng này được dùng trực tiếp để map Biển số xe sang Số Tài & Khu vực cho các cuốc xe GSM (Orders & CancelOrders).",
+                                    "Bấm 'Lưu Vào Google Sheet' để xóa từ dòng 2 và ghi đè dữ liệu mới lên Sheet 'GPS' (vùng A2:H)."
+                                })" />
+            </div>
         </div>
-        @if (Session.Area is not null) { <div class="area-pill">@Session.Area.AreaCode · @Session.Area.AreaName</div> }
+        <div class="area-pill">
+            @(_areaFilter == "ALL" ? "TẤT CẢ TK LIÊN KẾT (TỔNG)" : $"KHU VỰC {_areaFilter}")
+        </div>
     </section>
 
-    @if (!Session.IsLoggedIn || Session.Area is null)
-    {
-        <section class="data-card"><div class="empty-state login-required"><strong>Chưa xác định khu vực</strong><span>Đăng nhập tài khoản khu vực ở thanh điều hướng bên trái.</span></div></section>
-    }
-    else
-    {
+    @{
         var activeData = _tab == "current" ? _current : _archive;
-        <section class="data-card">
-            <div class="data-toolbar">
-                <div><h2>@Session.Area.AreaName · GPS Online</h2><p>API: <strong>online_taxi</strong> · Sheet: <strong>GPS</strong> (A2:H)</p></div>
-                <div class="toolbar-actions">
-                    <button class="btn primary" @onclick="RefreshAsync" disabled="@_busy">
-                        @if (_updating) { <span class="spinner"></span><span>Đang cập nhật</span> } else { <span>↻ Cập nhật Current</span> }
+    }
+    <section class="data-card">
+        <div class="data-toolbar">
+            <div>
+                <h2>Bảng định vị GPS Tổng · @(_areaFilter == "ALL" ? "Tất cả tài khoản liên kết" : $"Khu vực {_areaFilter}")</h2>
+            </div>
+            <div class="toolbar-actions">
+                <button class="btn primary" @onclick="RefreshAllLinkedAsync" disabled="@_busy">
+                    @if (_updating)
+                    {
+                        <span class="spinner"></span><span>Đang gọi tất cả TK liên kết...</span>
+                    }
+                    else
+                    {
+                        <span>↻ Cập nhật GPS Tổng (Tất cả TK liên kết)</span>
+                    }
+                </button>
+                @if ((_current?.TotalRows ?? 0) > 0)
+                {
+                    <button class="btn save" @onclick="() => _confirmSave = true" disabled="@_busy">
+                        <span>✓ Chốt &amp; Lưu Kho</span>
                     </button>
-                    @if ((_current?.TotalRows ?? 0) > 0)
-                    {
-                        <button class="btn save" @onclick="() => _confirmSave = true" disabled="@_busy">
-                            <span>✓ Chốt & Lưu Kho</span>
-                        </button>
-                    }
-                    @if ((activeData?.TotalRows ?? _current?.TotalRows ?? 0) > 0)
-                    {
-                        <button class="btn secondary" @onclick="SaveGoogleSheetAsync" disabled="@_busy">
-                            @if (_savingGoogleSheet)
-                            {
-                                <span class="spinner dark"></span><span>Đang lưu Google Sheet...</span>
-                            }
-                            else
-                            {
-                                <span>⇧ Lưu Vào Google Sheet</span>
-                            }
-                        </button>
-                    }
-                </div>
+                }
+                @if ((activeData?.TotalRows ?? _current?.TotalRows ?? 0) > 0)
+                {
+                    <button class="btn secondary" @onclick="SaveGoogleSheetAsync" disabled="@_busy">
+                        @if (_savingGoogleSheet)
+                        {
+                            <span class="spinner dark"></span><span>Đang lưu Google Sheet...</span>
+                        }
+                        else
+                        {
+                            <span>⇧ Lưu Vào Google Sheet</span>
+                        }
+                    </button>
+                }
             </div>
+        </div>
 
-            @if (!string.IsNullOrWhiteSpace(_message)) { <div class="inline-message success data-message">@_message</div> }
-            @if (!string.IsNullOrWhiteSpace(_error)) { <div class="inline-message error data-message">@_error</div> }
+        @if (!string.IsNullOrWhiteSpace(_message)) { <div class="inline-message success data-message">@_message</div> }
+        @if (!string.IsNullOrWhiteSpace(_error)) { <div class="inline-message error data-message">@_error</div> }
 
-            <div class="data-tabs">
-                <button class="data-tab @(_tab == "current" ? "active" : "")" @onclick='() => SwitchTabAsync("current")' disabled="@_busy">Current <span class="tab-count">@(_current?.TotalRows ?? 0)</span></button>
-                <button class="data-tab @(_tab == "archive" ? "active" : "")" @onclick='() => SwitchTabAsync("archive")' disabled="@_busy">Kho lưu trữ <span class="tab-count">@(_archive?.TotalRows ?? 0)</span></button>
-            </div>
+        <div class="data-tabs">
+            <button class="data-tab @(_tab == "current" ? "active" : "")" @onclick='() => SwitchTabAsync("current")' disabled="@_busy">Current <span class="tab-count">@(_current?.TotalRows ?? 0)</span></button>
+            <button class="data-tab @(_tab == "archive" ? "active" : "")" @onclick='() => SwitchTabAsync("archive")' disabled="@_busy">Kho lưu trữ <span class="tab-count">@(_archive?.TotalRows ?? 0)</span></button>
+        </div>
 
-            @if (_loading)
+        @if (_loading)
+        {
+            <div class="empty-state"><span class="spinner dark"></span><span>Đang đọc dữ liệu local...</span></div>
+        }
+        else
+        {
+            var data = _tab == "current" ? _current : _archive;
+            if (data is null || data.TotalRows == 0)
             {
-                <div class="empty-state"><span class="spinner dark"></span><span>Đang đọc dữ liệu local...</span></div>
+                <div class="empty-state">
+                    <strong>@(_tab == "current" ? "Bảng GPS Tổng đang trống" : "Kho chưa có dữ liệu")</strong>
+                    <span>@(_tab == "current" ? "Bấm '↻ Cập nhật GPS Tổng (Tất cả TK liên kết)' để lấy toàn bộ xe từ các tài khoản liên kết." : "Chốt Current để lưu vào Kho.")</span>
+                </div>
             }
             else
             {
-                var data = _tab == "current" ? _current : _archive;
-                if (data is null || data.TotalRows == 0)
-                {
-                    <div class="empty-state"><strong>@(_tab == "current" ? "Current đang trống" : "Kho chưa có dữ liệu")</strong><span>@(_tab == "current" ? "Bấm Cập nhật Current để kiểm tra GPS." : "Chốt Current để lưu vào Kho.")</span></div>
-                }
-                else
-                {
-                    <div class="snapshot-strip online-snapshot">
-                        <div><span>Thời gian tạo</span><strong>@(data.CreatedAt?.ToString("dd/MM/yyyy HH:mm:ss") ?? "—")</strong></div>
-                        <div><span>Số xe</span><strong>@data.TotalRows.ToString("N0")</strong></div>
-                        <div><span>Trạng thái</span><strong class="@(data.SavedAt.HasValue ? "saved-text" : "pending-text")">@(data.SavedAt.HasValue ? $"Đã chốt {data.SavedAt:dd/MM HH:mm:ss}" : "Chưa chốt Kho")</strong></div>
-                    </div>
+                <div class="snapshot-strip online-snapshot">
+                    <div><span>Thời gian tạo</span><strong>@(data.CreatedAt?.ToString("dd/MM/yyyy HH:mm:ss") ?? "—")</strong></div>
+                    <div><span>Tổng số xe GPS</span><strong>@data.TotalRows.ToString("N0")</strong></div>
+                    <div><span>Trạng thái</span><strong class="@(data.SavedAt.HasValue ? "saved-text" : "pending-text")">@(data.SavedAt.HasValue ? $"Đã chốt {data.SavedAt:dd/MM HH:mm:ss}" : "Chưa chốt Kho")</strong></div>
+                </div>
 
-                    <div class="grid-tools">
-                        <div class="search-box">
-                            <span class="search-icon">⌕</span>
-                            <input @bind="_search" @bind:event="oninput" @onkeydown="OnSearchKeyDownAsync" placeholder="Tìm số tài, biển số, vehicle code/id..." />
-                            <button class="btn secondary compact" @onclick="SearchAsync" disabled="@_busy">Tìm</button>
-                        </div>
-                        <div class="table-options">
-                            <ColumnPicker Columns="@_columns" Changed="RefreshColumns" />
-                            <div class="result-count"><strong>@data.TotalRows.ToString("N0")</strong> xe</div>
-                        </div>
-                    </div>
-
-                    <div class="table-frame">
-                        <table class="data-grid online-vehicle-grid">
-                            <thead><tr>
-                                @if (Show("VehicleNo"))
-                                {
-                                    <th class="sortable-th @(IsSortedBy("VehicleNo") ? "sorted" : "")" @onclick='() => SortByAsync("VehicleNo")' title="Bấm để sắp xếp theo Số tài">
-                                        <span class="th-sort-wrap"><span>Số tài</span><span class="sort-indicator">@GetSortIcon("VehicleNo")</span></span>
-                                    </th>
-                                }
-                                @if (Show("PlateNo"))
-                                {
-                                    <th class="sortable-th @(IsSortedBy("PlateNo") ? "sorted" : "")" @onclick='() => SortByAsync("PlateNo")' title="Bấm để sắp xếp theo Biển số">
-                                        <span class="th-sort-wrap"><span>Biển số</span><span class="sort-indicator">@GetSortIcon("PlateNo")</span></span>
-                                    </th>
-                                }
-                                @if (Show("VehicleCode"))
-                                {
-                                    <th class="sortable-th @(IsSortedBy("VehicleCode") ? "sorted" : "")" @onclick='() => SortByAsync("VehicleCode")' title="Bấm để sắp xếp theo Vehicle Code">
-                                        <span class="th-sort-wrap"><span>Vehicle Code</span><span class="sort-indicator">@GetSortIcon("VehicleCode")</span></span>
-                                    </th>
-                                }
-                                @if (Show("VehicleId"))
-                                {
-                                    <th class="sortable-th @(IsSortedBy("VehicleId") ? "sorted" : "")" @onclick='() => SortByAsync("VehicleId")' title="Bấm để sắp xếp theo Vehicle ID">
-                                        <span class="th-sort-wrap"><span>Vehicle ID</span><span class="sort-indicator">@GetSortIcon("VehicleId")</span></span>
-                                    </th>
-                                }
-                                @if (Show("Signal"))
-                                {
-                                    <th class="sortable-th @(IsSortedBy("Signal") ? "sorted" : "")" @onclick='() => SortByAsync("Signal")' title="Bấm để sắp xếp theo Tín hiệu GPS">
-                                        <span class="th-sort-wrap"><span>Tín hiệu GPS</span><span class="sort-indicator">@GetSortIcon("Signal")</span></span>
-                                    </th>
-                                }
-                                @if (Show("GpsDate"))
-                                {
-                                    <th class="sortable-th @(IsSortedBy("GpsDate") ? "sorted" : "")" @onclick='() => SortByAsync("GpsDate")' title="Bấm để sắp xếp theo GPS Date">
-                                        <span class="th-sort-wrap"><span>GPS Date</span><span class="sort-indicator">@GetSortIcon("GpsDate")</span></span>
-                                    </th>
-                                }
-                                @if (Show("UpdateDate"))
-                                {
-                                    <th class="sortable-th @(IsSortedBy("UpdateDate") ? "sorted" : "")" @onclick='() => SortByAsync("UpdateDate")' title="Bấm để sắp xếp theo Update Date">
-                                        <span class="th-sort-wrap"><span>Update Date</span><span class="sort-indicator">@GetSortIcon("UpdateDate")</span></span>
-                                    </th>
-                                }
-                                @if (_tab == "archive" && Show("SavedAt"))
-                                {
-                                    <th class="sortable-th @(IsSortedBy("SavedAt") ? "sorted" : "")" @onclick='() => SortByAsync("SavedAt")' title="Bấm để sắp xếp theo SavedAt">
-                                        <span class="th-sort-wrap"><span>SavedAt</span><span class="sort-indicator">@GetSortIcon("SavedAt")</span></span>
-                                    </th>
-                                }
-                                @if (Show("CreatedAt"))
-                                {
-                                    <th class="sortable-th @(IsSortedBy("CreatedAt") ? "sorted" : "")" @onclick='() => SortByAsync("CreatedAt")' title="Bấm để sắp xếp theo Thời gian tạo">
-                                        <span class="th-sort-wrap"><span>Thời gian tạo</span><span class="sort-indicator">@GetSortIcon("CreatedAt")</span></span>
-                                    </th>
-                                }
-                            </tr></thead>
-                            <tbody>
-                            @foreach (var row in data.Rows)
+                <div class="grid-tools">
+                    <div class="search-box">
+                        <span class="search-icon">⌕</span>
+                        <input @bind="_search" @bind:event="oninput" @onkeydown="OnSearchKeyDownAsync" placeholder="Tìm số tài, biển số, vehicle code/id..." />
+                        <select class="grid-input status-input" style="max-width:210px" @bind="_areaFilter" @bind:after="() => LoadAsync(1)" disabled="@_busy">
+                            <option value="ALL">Tất cả TK liên kết (Tổng)</option>
+                            @foreach (var areaItem in _availableAreas)
                             {
-                                <tr>
-                                    @if (Show("VehicleNo")) { <td><span class="trip-code">@row.Vehicle.VehicleNo</span></td> }
-                                    @if (Show("PlateNo")) { <td><span class="plate-badge">@row.Vehicle.PlateNo</span></td> }
-                                    @if (Show("VehicleCode")) { <td>@row.Vehicle.VehicleCode</td> }
-                                    @if (Show("VehicleId")) { <td>@row.Vehicle.VehicleId</td> }
-                                    @if (Show("Signal")) { <td><span class="gps-signal @(row.HasActiveGpsSignal ? "on" : "off")"><span class="status-dot"></span>@row.GpsSignalText</span></td> }
-                                    @if (Show("GpsDate")) { <td>@(row.Vehicle.GpsDate?.ToString("dd/MM/yyyy HH:mm:ss") ?? "—")</td> }
-                                    @if (Show("UpdateDate")) { <td>@(row.Vehicle.UpdateDate?.ToString("dd/MM/yyyy HH:mm:ss") ?? "—")</td> }
-                                    @if (_tab == "archive" && Show("SavedAt")) { <td>@(row.SavedAt?.ToString("dd/MM/yyyy HH:mm") ?? "")</td> }
-                                    @if (Show("CreatedAt")) { <td class="date-cell">@row.CreatedAt.ToString("dd/MM/yyyy HH:mm:ss")</td> }
-                                </tr>
+                                <option value="@areaItem">Khu vực @areaItem</option>
                             }
-                            </tbody>
-                        </table>
+                        </select>
+                        <button class="btn secondary compact" @onclick="SearchAsync" disabled="@_busy">Tìm</button>
                     </div>
-                    <div class="pager"><span>Trang @data.Page / @data.TotalPages · @data.TotalRows.ToString("N0") xe</span><div><button class="btn secondary compact" disabled="@(data.Page <= 1 || _busy)" @onclick="PreviousAsync">← Trước</button><button class="btn secondary compact" disabled="@(data.Page >= data.TotalPages || _busy)" @onclick="NextAsync">Sau →</button></div></div>
-                }
+                    <div class="table-options">
+                        <ColumnPicker Columns="@_columns" Changed="RefreshColumns" />
+                        <div class="result-count"><strong>@data.TotalRows.ToString("N0")</strong> xe</div>
+                    </div>
+                </div>
+
+                <div class="table-frame">
+                    <table class="data-grid online-vehicle-grid">
+                        <thead><tr>
+                            @if (Show("VehicleNo"))
+                            {
+                                <th class="sortable-th @(IsSortedBy("VehicleNo") ? "sorted" : "")" @onclick='() => SortByAsync("VehicleNo")' title="Bấm để sắp xếp theo Số tài">
+                                    <span class="th-sort-wrap"><span>Số tài</span><span class="sort-indicator">@GetSortIcon("VehicleNo")</span></span>
+                                </th>
+                            }
+                            @if (Show("PlateNo"))
+                            {
+                                <th class="sortable-th @(IsSortedBy("PlateNo") ? "sorted" : "")" @onclick='() => SortByAsync("PlateNo")' title="Bấm để sắp xếp theo Biển số">
+                                    <span class="th-sort-wrap"><span>Biển số</span><span class="sort-indicator">@GetSortIcon("PlateNo")</span></span>
+                                </th>
+                            }
+                            @if (Show("VehicleCode"))
+                            {
+                                <th class="sortable-th @(IsSortedBy("VehicleCode") ? "sorted" : "")" @onclick='() => SortByAsync("VehicleCode")' title="Bấm để sắp xếp theo Vehicle Code">
+                                    <span class="th-sort-wrap"><span>Vehicle Code</span><span class="sort-indicator">@GetSortIcon("VehicleCode")</span></span>
+                                </th>
+                            }
+                            @if (Show("VehicleId"))
+                            {
+                                <th class="sortable-th @(IsSortedBy("VehicleId") ? "sorted" : "")" @onclick='() => SortByAsync("VehicleId")' title="Bấm để sắp xếp theo Vehicle ID">
+                                    <span class="th-sort-wrap"><span>Vehicle ID</span><span class="sort-indicator">@GetSortIcon("VehicleId")</span></span>
+                                </th>
+                            }
+                            @if (Show("Signal"))
+                            {
+                                <th class="sortable-th @(IsSortedBy("Signal") ? "sorted" : "")" @onclick='() => SortByAsync("Signal")' title="Bấm để sắp xếp theo Tín hiệu GPS">
+                                    <span class="th-sort-wrap"><span>Tín hiệu GPS</span><span class="sort-indicator">@GetSortIcon("Signal")</span></span>
+                                </th>
+                            }
+                            @if (Show("GpsDate"))
+                            {
+                                <th class="sortable-th @(IsSortedBy("GpsDate") ? "sorted" : "")" @onclick='() => SortByAsync("GpsDate")' title="Bấm để sắp xếp theo GPS Date">
+                                    <span class="th-sort-wrap"><span>GPS Date</span><span class="sort-indicator">@GetSortIcon("GpsDate")</span></span>
+                                </th>
+                            }
+                            @if (Show("UpdateDate"))
+                            {
+                                <th class="sortable-th @(IsSortedBy("UpdateDate") ? "sorted" : "")" @onclick='() => SortByAsync("UpdateDate")' title="Bấm để sắp xếp theo Update Date">
+                                    <span class="th-sort-wrap"><span>Update Date</span><span class="sort-indicator">@GetSortIcon("UpdateDate")</span></span>
+                                </th>
+                            }
+                            @if (_tab == "archive" && Show("SavedAt"))
+                            {
+                                <th class="sortable-th @(IsSortedBy("SavedAt") ? "sorted" : "")" @onclick='() => SortByAsync("SavedAt")' title="Bấm để sắp xếp theo SavedAt">
+                                    <span class="th-sort-wrap"><span>SavedAt</span><span class="sort-indicator">@GetSortIcon("SavedAt")</span></span>
+                                </th>
+                            }
+                            @if (Show("CreatedAt"))
+                            {
+                                <th class="sortable-th @(IsSortedBy("CreatedAt") ? "sorted" : "")" @onclick='() => SortByAsync("CreatedAt")' title="Bấm để sắp xếp theo Thời gian tạo">
+                                    <span class="th-sort-wrap"><span>Thời gian tạo</span><span class="sort-indicator">@GetSortIcon("CreatedAt")</span></span>
+                                </th>
+                            }
+                        </tr></thead>
+                        <tbody>
+                        @foreach (var row in data.Rows)
+                        {
+                            <tr>
+                                @if (Show("VehicleNo")) { <td><span class="trip-code">@row.Vehicle.VehicleNo</span></td> }
+                                @if (Show("PlateNo")) { <td><span class="plate-badge">@row.Vehicle.PlateNo</span></td> }
+                                @if (Show("VehicleCode")) { <td>@row.Vehicle.VehicleCode</td> }
+                                @if (Show("VehicleId")) { <td>@row.Vehicle.VehicleId</td> }
+                                @if (Show("Signal")) { <td><span class="gps-signal @(row.HasActiveGpsSignal ? "on" : "off")"><span class="status-dot"></span>@row.GpsSignalText</span></td> }
+                                @if (Show("GpsDate")) { <td>@(row.Vehicle.GpsDate?.ToString("dd/MM/yyyy HH:mm:ss") ?? "—")</td> }
+                                @if (Show("UpdateDate")) { <td>@(row.Vehicle.UpdateDate?.ToString("dd/MM/yyyy HH:mm:ss") ?? "—")</td> }
+                                @if (_tab == "archive" && Show("SavedAt")) { <td>@(row.SavedAt?.ToString("dd/MM/yyyy HH:mm") ?? "")</td> }
+                                @if (Show("CreatedAt")) { <td class="date-cell">@row.CreatedAt.ToString("dd/MM/yyyy HH:mm:ss")</td> }
+                            </tr>
+                        }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="pager"><span>Trang @data.Page / @data.TotalPages · @data.TotalRows.ToString("N0") xe</span><div><button class="btn secondary compact" disabled="@(data.Page <= 1 || _busy)" @onclick="PreviousAsync">← Trước</button><button class="btn secondary compact" disabled="@(data.Page >= data.TotalPages || _busy)" @onclick="NextAsync">Sau →</button></div></div>
             }
-        </section>
-    }
+        }
+    </section>
 </div>
 
-@if (_confirmSave && Session.Area is not null)
+@if (_confirmSave)
 {
     <div class="modal-backdrop" @onclick="() => _confirmSave = false">
         <div class="confirm-dialog" @onclick:stopPropagation="true">
             <div class="confirm-icon">✓</div><h3>Chốt GPS Online vào Kho?</h3>
-            <p>Kho <strong>@Session.Area.AreaName</strong> của ngày <strong>@(_current?.CreatedAt?.ToString("dd/MM/yyyy") ?? "")</strong> sẽ bị thay bằng Current hiện tại.</p>
-            <div class="confirm-actions"><button class="btn secondary" @onclick="() => _confirmSave = false">Hủy</button><button class="btn save" @onclick="SaveAsync">Chốt & Lưu</button></div>
+            <p>Kho GPS của ngày <strong>@(_current?.CreatedAt?.ToString("dd/MM/yyyy") ?? "")</strong> sẽ bị thay bằng danh sách Current hiện tại.</p>
+            <div class="confirm-actions"><button class="btn secondary" @onclick="() => _confirmSave = false">Hủy</button><button class="btn save" @onclick="SaveAsync">Chốt &amp; Lưu</button></div>
         </div>
     </div>
 }
 
 @code {
-    private const string GpsSpreadsheetId = "1txl9y-tck1EwE3PKVbMIROQWZ__OK09RuJuCnpK-9q0";
+    private const string GpsSpreadsheetId = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y";
     private const string GpsSheetName = "GPS";
 
     private string _tab = "current";
+    private string _areaFilter = "ALL";
+    private List<string> _availableAreas = ["BL", "VL", "RG", "CM", "CT"];
     private string _search = "";
     private string _sortBy = "VehicleNo";
     private bool _sortDesc;
@@ -206,33 +235,45 @@
     ];
     private bool Show(string key) => _columns.First(x => x.Key == key).Visible;
 
+    private AreaContext? SelectedAreaContext =>
+        string.Equals(_areaFilter, "ALL", StringComparison.OrdinalIgnoreCase)
+            ? null
+            : new AreaContext("gps-all", _areaFilter, _areaFilter);
+
     protected override async Task OnInitializedAsync()
     {
         Session.Changed += OnSessionChanged;
-        if (Session.Area is not null) await LoadAsync();
+        var accounts = await LinkService.GetAccountsAsync();
+        if (accounts.Count > 0)
+        {
+            _availableAreas = accounts
+                .Select(x => x.AreaCode.ToUpperInvariant())
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        await LoadAsync();
     }
 
     private void OnSessionChanged() => _ = InvokeAsync(async () =>
     {
-        _current = null;
-        _archive = null;
-        if (Session.Area is not null) await LoadAsync();
+        await LoadAsync();
         StateHasChanged();
     });
 
-    private async Task RefreshAsync()
+    private async Task RefreshAllLinkedAsync()
     {
-        if (Session.Area is null) return;
         _error = _message = null;
         _updating = true;
         try
         {
-            var rows = await OnlineApi.GetOnlineVehiclesAsync(Session.Area.AreaCode);
-            await Store.ReplaceOnlineVehicleCurrentAsync(Session.Area, rows);
+            var summary = await LinkService.FetchAndSyncAllLinkedGpsVehiclesAsync();
             _tab = "current";
             _search = "";
-            await LoadAsync();
-            _message = $"Đã cập nhật {rows.Count:N0} xe GPS vào Current. Kho chưa thay đổi.";
+            await LoadAsync(1);
+            var details = summary.AccountLogs.Count > 0 ? $" ({string.Join(" · ", summary.AccountLogs)})" : string.Empty;
+            _message =
+                $"Đã gọi tổng thể {summary.ConnectedAccountsCalled:N0} tài khoản liên kết: thu về {summary.RawVehiclesFetched:N0} bản ghi, " +
+                $"lọc trùng còn {summary.UniqueVehiclesStored:N0} xe trong bảng GPS Tổng{details}.";
         }
         catch (Exception ex) { _error = ex.Message; }
         finally { _updating = false; }
@@ -240,13 +281,12 @@
 
     private async Task SaveAsync()
     {
-        if (Session.Area is null) return;
         _saving = true;
         _confirmSave = false;
         _error = _message = null;
         try
         {
-            var count = await Store.SaveOnlineVehicleCurrentToArchiveAsync(Session.Area);
+            var count = await Store.SaveOnlineVehicleCurrentToArchiveAsync(SelectedAreaContext);
             await LoadAsync();
             _message = $"Đã chốt {count:N0} xe GPS vào Kho.";
         }
@@ -256,7 +296,7 @@
 
     private async Task SaveGoogleSheetAsync()
     {
-        if (Session.Area is null || _busy)
+        if (_busy)
             return;
 
         _savingGoogleSheet = true;
@@ -265,7 +305,7 @@
         {
             var targetTab = (_tab == "archive" && (_current?.TotalRows ?? 0) == 0) ? "archive" : _tab;
             var rows = await Store.GetAllOnlineVehiclesForExportAsync(
-                Session.Area,
+                SelectedAreaContext,
                 targetTab,
                 _sortBy,
                 _sortDesc);
@@ -273,7 +313,7 @@
             if (rows.Count == 0 && targetTab != "current")
             {
                 rows = await Store.GetAllOnlineVehiclesForExportAsync(
-                    Session.Area,
+                    SelectedAreaContext,
                     "current",
                     _sortBy,
                     _sortDesc);
@@ -348,14 +388,13 @@
 
     private async Task LoadAsync(int page = 1)
     {
-        if (Session.Area is null) return;
         _loading = true;
         try
         {
             if (_tab == "current")
-                _current = await Store.GetOnlineVehicleCurrentAsync(Session.Area, page, 100, _search, _sortBy, _sortDesc);
+                _current = await Store.GetOnlineVehicleCurrentAsync(SelectedAreaContext, page, 100, _search, _sortBy, _sortDesc);
             else
-                _archive = await Store.GetOnlineVehicleArchiveAsync(Session.Area, page, 100, _search, _sortBy, _sortDesc);
+                _archive = await Store.GetOnlineVehicleArchiveAsync(SelectedAreaContext, page, 100, _search, _sortBy, _sortDesc);
         }
         finally { _loading = false; }
     }

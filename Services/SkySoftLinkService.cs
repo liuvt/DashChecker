@@ -384,6 +384,213 @@ public sealed class SkySoftLinkService : IDisposable
     }
 
     /// <summary>
+    /// Gọi API online_taxi tổng thể từ TẤT CẢ các tài khoản liên kết (ưu tiên các tài khoản đang Connect;
+    /// nếu chưa Connect thì tự động gọi tất cả tài khoản đã có đủ API Username/Key/Token trong Quản lý Liên kết),
+    /// gộp & lọc trùng theo Biển số để tạo Bảng định vị GPS tổng trong SharedVehicleRegistries và OnlineVehicleCurrents.
+    /// </summary>
+    public async Task<SharedVehicleFetchSummary> FetchAndSyncAllLinkedGpsVehiclesAsync(
+        CancellationToken cancellationToken = default)
+    {
+        await EnsureSeededAsync(cancellationToken);
+        await using var db = await _dbFactory.CreateDbContextAsync(cancellationToken);
+
+        var allAccounts = await db.SkySoftLinkAccounts.AsNoTracking()
+            .OrderByDescending(x => x.IsConnected)
+            .ThenBy(x => x.AreaCode)
+            .ThenBy(x => x.Id)
+            .ToListAsync(cancellationToken);
+
+        var targetAccounts = allAccounts.Where(x => x.IsConnected).ToList();
+        if (targetAccounts.Count == 0)
+        {
+            targetAccounts = allAccounts;
+        }
+
+        var rawVehiclesByAccount = new List<(SkySoftLinkAccount Account, IReadOnlyList<OnlineVehicleInfo> Vehicles)>();
+        var accountLogs = new List<string>();
+        var totalRawCount = 0;
+
+        foreach (var account in targetAccounts)
+        {
+            var token = Unprotect(account.ProtectedApiToken);
+            if (string.IsNullOrWhiteSpace(account.ApiUserName) ||
+                string.IsNullOrWhiteSpace(account.ApiKey) ||
+                string.IsNullOrWhiteSpace(token))
+            {
+                continue;
+            }
+
+            try
+            {
+                var vehicles = await CallOnlineTaxiApiAsync(account, token, cancellationToken);
+                rawVehiclesByAccount.Add((account, vehicles));
+                totalRawCount += vehicles.Count;
+                accountLogs.Add($"{account.AreaCode} ({account.ApiUserName}): {vehicles.Count:N0} xe");
+            }
+            catch (Exception ex)
+            {
+                accountLogs.Add($"{account.AreaCode} ({account.ApiUserName}): Lỗi {ex.Message}");
+            }
+        }
+
+        if (rawVehiclesByAccount.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "Không có tài khoản liên kết SkySoft nào gọi được API GPS Online (online_taxi). Vui lòng kiểm tra cấu hình API trong Quản lý Liên kết.");
+        }
+
+        var existingMap = await db.SharedVehicleRegistries
+            .ToDictionaryAsync(x => x.VehicleKeyComposite, StringComparer.OrdinalIgnoreCase, cancellationToken);
+
+        var knownAreaCodes = allAccounts
+            .Select(x => x.AreaCode.ToUpperInvariant())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        // Gộp theo Biển số chuẩn hóa (bỏ ký tự V cuối nếu có) để lấy Số Tài chính xác nhất giữa các tỉnh
+        var groupedByPlate = new Dictionary<string, List<(string AreaCode, OnlineVehicleInfo Vehicle)>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (account, vehicles) in rawVehiclesByAccount)
+        {
+            foreach (var v in vehicles)
+            {
+                var plateNorm = NormalizeGpsPlateKey(v.PlateNo);
+                var noNorm = VehicleKey.Normalize(v.VehicleNo);
+                if (string.IsNullOrWhiteSpace(plateNorm) && string.IsNullOrWhiteSpace(noNorm))
+                    continue;
+
+                var groupKey = !string.IsNullOrWhiteSpace(plateNorm) ? plateNorm : $"NO_{noNorm}";
+                if (!groupedByPlate.TryGetValue(groupKey, out var bucket))
+                {
+                    bucket = [];
+                    groupedByPlate[groupKey] = bucket;
+                }
+                bucket.Add((account.AreaCode.ToUpperInvariant(), v));
+            }
+        }
+
+        var now = VietnamClock.Now;
+        var crossProvinceDuplicatesRemoved = 0;
+        var cleanCurrentEntities = new List<OnlineVehicleCurrent>();
+
+        foreach (var (_, entries) in groupedByPlate)
+        {
+            var distinctAreas = entries
+                .Select(x => x.AreaCode)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .OrderBy(x => x, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (entries.Count > 1)
+                crossProvinceDuplicatesRemoved += entries.Count - 1;
+
+            // Ưu tiên bản ghi có Số Tài (VehicleNo) rõ ràng và có GpsDate / UpdateDate mới nhất
+            var bestEntry = entries
+                .OrderByDescending(x => !string.IsNullOrWhiteSpace(x.Vehicle.VehicleNo) ? 1 : 0)
+                .ThenByDescending(x => x.Vehicle.GpsDate ?? DateTime.MinValue)
+                .ThenByDescending(x => x.Vehicle.UpdateDate ?? DateTime.MinValue)
+                .First();
+
+            var representative = bestEntry.Vehicle;
+            var plateNorm = VehicleKey.Normalize(representative.PlateNo);
+            var noNorm = VehicleKey.Normalize(representative.VehicleNo);
+            var compositeKey = $"{plateNorm}|{noNorm}";
+            var inferredArea = InferPrimaryArea(noNorm, distinctAreas, knownAreaCodes, bestEntry.AreaCode);
+
+            if (!existingMap.TryGetValue(compositeKey, out var entity))
+            {
+                entity = new SharedVehicleRegistry
+                {
+                    VehicleKeyComposite = compositeKey,
+                    PlateNo = representative.PlateNo.Trim(),
+                    PlateNoNormalized = plateNorm,
+                    VehicleNo = representative.VehicleNo.Trim(),
+                    VehicleNoNormalized = noNorm,
+                    VehicleId = representative.VehicleId,
+                    VehicleCode = representative.VehicleCode,
+                    PrimaryAreaCode = inferredArea,
+                    SourceAreas = string.Join(", ", distinctAreas),
+                    DuplicateCount = distinctAreas.Count,
+                    GpsDate = representative.GpsDate,
+                    UpdateDate = representative.UpdateDate,
+                    IsExcluded = false,
+                    ExcludeReason = string.Empty,
+                    FetchedAt = now,
+                    UpdatedAt = now
+                };
+                db.SharedVehicleRegistries.Add(entity);
+                existingMap[compositeKey] = entity;
+            }
+            else
+            {
+                entity.PlateNo = representative.PlateNo.Trim();
+                entity.PlateNoNormalized = plateNorm;
+                entity.VehicleNo = representative.VehicleNo.Trim();
+                entity.VehicleNoNormalized = noNorm;
+                entity.VehicleId = representative.VehicleId;
+                entity.VehicleCode = representative.VehicleCode;
+                if (string.IsNullOrWhiteSpace(entity.PrimaryAreaCode))
+                    entity.PrimaryAreaCode = inferredArea;
+                entity.SourceAreas = string.Join(", ", distinctAreas);
+                entity.DuplicateCount = distinctAreas.Count;
+                entity.GpsDate = representative.GpsDate;
+                entity.UpdateDate = representative.UpdateDate;
+                entity.FetchedAt = now;
+                entity.UpdatedAt = now;
+            }
+
+            if (!entity.IsExcluded)
+            {
+                cleanCurrentEntities.Add(new OnlineVehicleCurrent
+                {
+                    AreaCode = inferredArea,
+                    VehicleId = representative.VehicleId,
+                    PlateNo = representative.PlateNo.Trim(),
+                    VehicleNo = representative.VehicleNo.Trim(),
+                    VehicleCode = representative.VehicleCode,
+                    GpsDate = representative.GpsDate,
+                    UpdateDate = representative.UpdateDate,
+                    CreatedAt = now
+                });
+            }
+        }
+
+        // Lưu toàn bộ danh sách xe GPS tổng của tất cả các tài khoản liên kết vào OnlineVehicleCurrents
+        await using var tx = await db.Database.BeginTransactionAsync(cancellationToken);
+        await db.OnlineVehicleCurrents.ExecuteDeleteAsync(cancellationToken);
+        if (cleanCurrentEntities.Count > 0)
+        {
+            db.OnlineVehicleCurrents.AddRange(cleanCurrentEntities);
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        await tx.CommitAsync(cancellationToken);
+
+        NotifyChanged();
+
+        return new SharedVehicleFetchSummary(
+            ConnectedAccountsCalled: rawVehiclesByAccount.Count,
+            RawVehiclesFetched: totalRawCount,
+            UniqueVehiclesStored: cleanCurrentEntities.Count,
+            CrossProvinceDuplicatesRemoved: crossProvinceDuplicatesRemoved,
+            ExcludedVehiclesCount: 0,
+            ActiveVehiclesCount: cleanCurrentEntities.Count,
+            AccountLogs: accountLogs);
+    }
+
+    public static string NormalizeGpsPlateKey(string? plate)
+    {
+        if (string.IsNullOrWhiteSpace(plate))
+            return string.Empty;
+
+        var norm = VehicleKey.Normalize(plate);
+        if (norm.Length > 7 && (norm.EndsWith("V", StringComparison.OrdinalIgnoreCase) || norm.EndsWith("T", StringComparison.OrdinalIgnoreCase)))
+        {
+            norm = norm[..^1];
+        }
+        return norm;
+    }
+
+    /// <summary>
     /// Gọi API từ TẤT CẢ các tài khoản đang Connect ("Login bao nhiêu tài khoản thì gọi API bấy nhiêu"),
     /// sau đó gộp và chuẩn hóa theo cặp khóa Biển số - Số hiệu để phát hiện & loại bỏ trùng lặp giữa các tỉnh.
     /// </summary>
