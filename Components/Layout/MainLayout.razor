@@ -29,153 +29,164 @@
             </div>
         </div>
 
-        <section class="sidebar-account">
-            <div class="sidebar-connected-header">
-                <span class="account-caption" style="margin:0">TÀI KHOẢN ĐANG KẾT NỐI</span>
-                <span class="connected-total-pill @(TotalConnectedCount > 0 ? "online" : "offline")">
-                    <span class="status-dot @(TotalConnectedCount > 0 ? "pulse" : "")"></span>
-                    @TotalConnectedCount TK
+        <section class="sidebar-account @(_showConnectedAccounts ? "expanded" : "collapsed")">
+            <button type="button"
+                    class="sidebar-connected-toggle @(_showConnectedAccounts ? "expanded" : "")"
+                    @onclick="ToggleConnectedAccounts"
+                    aria-expanded="@_showConnectedAccounts"
+                    title="@(_showConnectedAccounts ? "Ẩn danh sách tài khoản đang kết nối" : "Hiện danh sách tài khoản đang kết nối")">
+                <span class="sidebar-connected-toggle-label">
+                    <span class="status-dot @(TotalConnectedCount > 0 ? "pulse online-dot" : "offline-dot")"></span>
+                    <span class="account-caption" style="margin:0">TÀI KHOẢN ĐANG KẾT NỐI (@TotalConnectedCount)</span>
                 </span>
-            </div>
+                <svg class="sidebar-connected-chevron" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="6 9 12 15 18 9" />
+                </svg>
+            </button>
 
-            <!-- 1. Nhóm tài khoản SkySoft đang kết nối -->
-            <div class="sidebar-provider-group">
-                <div class="sidebar-provider-label">
-                    <span>SKYSOFT KHU VỰC</span>
-                    <small>@_connectedAccounts.Count/@_allAccounts.Count</small>
-                </div>
+            @if (_showConnectedAccounts)
+            {
+                <div class="sidebar-connected-body">
+                    <!-- 1. Nhóm tài khoản SkySoft đang kết nối -->
+                    <div class="sidebar-provider-group">
+                        <div class="sidebar-provider-label">
+                            <span>SKYSOFT KHU VỰC</span>
+                            <small>@_connectedAccounts.Count/@_allAccounts.Count</small>
+                        </div>
 
-                @if (_connectedAccounts.Count > 0)
-                {
-                    <div class="sidebar-connected-list">
-                        @foreach (var item in _connectedAccounts)
+                        @if (_connectedAccounts.Count > 0)
                         {
-                            var active = Session.Area is not null &&
-                                         string.Equals(Session.Area.AreaCode, item.AreaCode, StringComparison.OrdinalIgnoreCase);
-                            var displayUser = !string.IsNullOrWhiteSpace(item.UserName) ? item.UserName : item.ApiUserName;
-
-                            <button type="button"
-                                    class="sidebar-connected-card @(active ? "active" : "")"
-                                    @onclick="() => SwitchActiveArea(item)"
-                                    title="Bấm để chuyển khu vực làm việc sang @item.AreaName (@item.AreaCode)">
-                                <span class="account-area-code">@item.AreaCode</span>
-                                <div class="sidebar-connected-meta">
-                                    <strong>@item.AreaName</strong>
-                                    <small>@displayUser</small>
-                                </div>
-                                <div class="sidebar-connected-right">
-                                    <span class="status-dot pulse" title="Đang kết nối"></span>
-                                    @if (active)
-                                    {
-                                        <span class="active-area-tag">Đang chọn</span>
-                                    }
-                                </div>
-                            </button>
-                        }
-                    </div>
-                }
-                else
-                {
-                    <div class="sidebar-empty-connect">
-                        <span>Chưa có tài khoản SkySoft nào Connect</span>
-                        @if (_allAccounts.Count > 0)
-                        {
-                            <div class="sidebar-area-switcher">
-                                @foreach (var item in _allAccounts)
+                            <div class="sidebar-connected-list">
+                                @foreach (var item in _connectedAccounts)
                                 {
                                     var active = Session.Area is not null &&
                                                  string.Equals(Session.Area.AreaCode, item.AreaCode, StringComparison.OrdinalIgnoreCase);
+                                    var displayUser = !string.IsNullOrWhiteSpace(item.UserName) ? item.UserName : item.ApiUserName;
+
                                     <button type="button"
-                                            class="area-switch-chip @(active ? "active" : "")"
+                                            class="sidebar-connected-card @(active ? "active" : "")"
                                             @onclick="() => SwitchActiveArea(item)"
-                                            title="Chọn khu vực @item.AreaName">
-                                        @item.AreaCode
+                                            title="Bấm để chuyển khu vực làm việc sang @item.AreaName (@item.AreaCode)">
+                                        <span class="account-area-code">@item.AreaCode</span>
+                                        <div class="sidebar-connected-meta">
+                                            <strong>@item.AreaName</strong>
+                                            <small>@displayUser</small>
+                                        </div>
+                                        <div class="sidebar-connected-right">
+                                            <span class="status-dot pulse online-dot" title="Đang kết nối"></span>
+                                            @if (active)
+                                            {
+                                                <span class="active-area-tag">Đang chọn</span>
+                                            }
+                                        </div>
                                     </button>
                                 }
                             </div>
                         }
+                        else
+                        {
+                            <div class="sidebar-empty-connect">
+                                <span>Chưa có tài khoản SkySoft nào Connect</span>
+                                @if (_allAccounts.Count > 0)
+                                {
+                                    <div class="sidebar-area-switcher">
+                                        @foreach (var item in _allAccounts)
+                                        {
+                                            var active = Session.Area is not null &&
+                                                         string.Equals(Session.Area.AreaCode, item.AreaCode, StringComparison.OrdinalIgnoreCase);
+                                            <button type="button"
+                                                    class="area-switch-chip @(active ? "active" : "")"
+                                                    @onclick="() => SwitchActiveArea(item)"
+                                                    title="Chọn khu vực @item.AreaName">
+                                                @item.AreaCode
+                                            </button>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        }
                     </div>
-                }
-            </div>
 
-            <!-- 2. Nhóm tài khoản Ali (Module tích hợp Ali) -->
-            <div class="sidebar-provider-group">
-                <div class="sidebar-provider-label">
-                    <span>ALI • MODULE TÍCH HỢP</span>
-                    <small>@(Ali.IsConnected ? "Connected" : "Offline")</small>
-                </div>
+                    <!-- 2. Nhóm tài khoản Ali (Module tích hợp Ali) -->
+                    <div class="sidebar-provider-group">
+                        <div class="sidebar-provider-label">
+                            <span>ALI • MODULE TÍCH HỢP</span>
+                            <small>@(Ali.IsConnected ? "Connected" : "Offline")</small>
+                        </div>
 
-                @if (Ali.IsConnected)
-                {
-                    <button type="button"
-                            class="sidebar-connected-card ali-card"
-                            @onclick='() => Navigation.NavigateTo("/ali-schedule")'
-                            title="Đã đăng nhập Ali tại mục Liên kết — Bấm để mở Chạy Ali (Hẹn giờ)">
-                        <span class="account-area-code ali-code">ALI</span>
-                        <div class="sidebar-connected-meta">
-                            <strong>@(string.IsNullOrWhiteSpace(Ali.ConnectedUserName) ? "Ali Admin" : Ali.ConnectedUserName)</strong>
-                            <small>admin.nhaxeviet.vn · @Ali.CookieCount cookie</small>
-                        </div>
-                        <div class="sidebar-connected-right">
-                            <span class="status-dot pulse"></span>
-                            <span class="active-area-tag ali-tag">Đã liên kết</span>
-                        </div>
-                    </button>
-                }
-                else
-                {
-                    <div class="sidebar-empty-connect">
-                        <span>Chưa kết nối tài khoản Ali</span>
+                        @if (Ali.IsConnected)
+                        {
+                            <button type="button"
+                                    class="sidebar-connected-card ali-card"
+                                    @onclick='() => Navigation.NavigateTo("/ali-schedule")'
+                                    title="Đã đăng nhập Ali tại mục Liên kết — Bấm để mở Chạy Ali (Hẹn giờ)">
+                                <span class="account-area-code ali-code">ALI</span>
+                                <div class="sidebar-connected-meta">
+                                    <strong>@(string.IsNullOrWhiteSpace(Ali.ConnectedUserName) ? "Ali Admin" : Ali.ConnectedUserName)</strong>
+                                    <small>admin.nhaxeviet.vn · @Ali.CookieCount cookie</small>
+                                </div>
+                                <div class="sidebar-connected-right">
+                                    <span class="status-dot pulse online-dot"></span>
+                                    <span class="active-area-tag ali-tag">Đã liên kết</span>
+                                </div>
+                            </button>
+                        }
+                        else
+                        {
+                            <div class="sidebar-empty-connect">
+                                <span>Chưa kết nối tài khoản Ali</span>
+                            </div>
+                        }
                     </div>
-                }
-            </div>
 
-            <!-- 3. Nhóm tài khoản CheckerGSM (Xanh SM Admin) -->
-            <div class="sidebar-provider-group">
-                <div class="sidebar-provider-label">
-                    <span>GSM • XANH SM ADMIN</span>
-                    <small>@(Gsm.IsConnected ? "Connected" : "Config Ready")</small>
+                    <!-- 3. Nhóm tài khoản CheckerGSM (Xanh SM Admin) -->
+                    <div class="sidebar-provider-group">
+                        <div class="sidebar-provider-label">
+                            <span>GSM • XANH SM ADMIN</span>
+                            <small>@(Gsm.IsConnected ? "Connected" : "Config Ready")</small>
+                        </div>
+
+                        @if (Gsm.IsConnected)
+                        {
+                            <button type="button"
+                                    class="sidebar-connected-card ali-card"
+                                    @onclick='() => Navigation.NavigateTo("/app-management/gsm-orders")'
+                                    title="Đã kết nối CheckerGSM tại mục Liên kết — Bấm để mở GSM - Đơn hoàn thành">
+                                <span class="account-area-code ali-code" style="background:#059669">GSM</span>
+                                <div class="sidebar-connected-meta">
+                                    <strong>@Gsm.ConnectedEmail</strong>
+                                    <small>admin-api.vn.gsm-api.net</small>
+                                </div>
+                                <div class="sidebar-connected-right">
+                                    <span class="status-dot pulse online-dot"></span>
+                                    <span class="active-area-tag ali-tag">Đã liên kết</span>
+                                </div>
+                            </button>
+                        }
+                        else
+                        {
+                            <button type="button"
+                                    class="sidebar-connected-card"
+                                    @onclick='() => Navigation.NavigateTo("/link-management")'
+                                    title="Bấm để xác thực OTP hoặc dán Bearer Token cho CheckerGSM">
+                                <span class="account-area-code" style="background:#334155">GSM</span>
+                                <div class="sidebar-connected-meta">
+                                    <strong>@Gsm.ConnectedEmail</strong>
+                                    <small>Chưa xác thực Bearer Token</small>
+                                </div>
+                            </button>
+                        }
+                    </div>
+
+                    <NavLink class="btn sidebar-manage-links-btn" href="/link-management">
+                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                        </svg>
+                        <span>Cấu hình Tài khoản Liên kết</span>
+                    </NavLink>
                 </div>
-
-                @if (Gsm.IsConnected)
-                {
-                    <button type="button"
-                            class="sidebar-connected-card ali-card"
-                            @onclick='() => Navigation.NavigateTo("/app-management/gsm-orders")'
-                            title="Đã kết nối CheckerGSM tại mục Liên kết — Bấm để mở GSM - Đơn hoàn thành">
-                        <span class="account-area-code ali-code" style="background:#059669">GSM</span>
-                        <div class="sidebar-connected-meta">
-                            <strong>@Gsm.ConnectedEmail</strong>
-                            <small>admin-api.vn.gsm-api.net</small>
-                        </div>
-                        <div class="sidebar-connected-right">
-                            <span class="status-dot pulse"></span>
-                            <span class="active-area-tag ali-tag">Đã liên kết</span>
-                        </div>
-                    </button>
-                }
-                else
-                {
-                    <button type="button"
-                            class="sidebar-connected-card"
-                            @onclick='() => Navigation.NavigateTo("/link-management")'
-                            title="Bấm để xác thực OTP hoặc dán Bearer Token cho CheckerGSM">
-                        <span class="account-area-code" style="background:#334155">GSM</span>
-                        <div class="sidebar-connected-meta">
-                            <strong>@Gsm.ConnectedEmail</strong>
-                            <small>Chưa xác thực Bearer Token</small>
-                        </div>
-                    </button>
-                }
-            </div>
-
-            <NavLink class="btn sidebar-manage-links-btn" href="/link-management">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                </svg>
-                <span>Cấu hình Tài khoản Liên kết</span>
-            </NavLink>
+            }
         </section>
 
         <nav class="side-nav">
@@ -323,10 +334,13 @@
 </div>
 
 @code {
+    private bool _showConnectedAccounts; // Mặc định ẩn
     private IReadOnlyList<SkySoftLinkAccountView> _allAccounts = [];
     private IReadOnlyList<SkySoftLinkAccountView> _connectedAccounts = [];
 
     private int TotalConnectedCount => _connectedAccounts.Count + (Ali.IsConnected ? 1 : 0) + (Gsm.IsConnected ? 1 : 0);
+
+    private void ToggleConnectedAccounts() => _showConnectedAccounts = !_showConnectedAccounts;
 
     private string CurrentCategory
     {
