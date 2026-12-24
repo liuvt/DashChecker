@@ -8,22 +8,17 @@
 @inject AliGgSheetServer AliSheetServer
 @implements IDisposable
 
-<PageTitle>DashChecker - @Definition.Title</PageTitle>
+<PageTitle>DashChecker - @HeaderTitle</PageTitle>
 
 <div class="page-shell app-management-page">
     <section class="page-header compact-page-header">
         <div>
-            <div class="eyebrow">DASHCHECKER • QUẢN LÝ APP</div>
+            <div class="eyebrow">@(IsXanhSmModule || IsXanhSmTipModule ? "DASHCHECKER • XANH SM (GSM)" : "DASHCHECKER • QUẢN LÝ APP")</div>
             <div class="title-with-help">
-                <h1>@Definition.Title</h1>
-                <HelpInfoButton Title="@($"Hướng dẫn — {Definition.Title}")"
-                                Summary="Quản lý và đối soát dữ liệu trực tiếp trên bảng Current và Kho lưu trữ SQLite theo từng khu vực."
-                                Items="@(new[]
-                                {
-                                    "Current là vùng chỉnh sửa trực tiếp: hỗ trợ Thêm, Sửa, Xóa từng dòng như bảng tính.",
-                                    "Bấm 'Lưu vào Kho' để chốt dữ liệu Current vào Kho lưu trữ lịch sử của khu vực đang chọn.",
-                                    "Với các bảng tích hợp Ali / CheckerGSM, dữ liệu đồng bộ được lưu trực tiếp vào Database SQLite cục bộ."
-                                })" />
+                <h1>@HeaderTitle</h1>
+                <HelpInfoButton Title="@($"Hướng dẫn — {HeaderTitle}")"
+                                Summary="@HeaderHelpSummary"
+                                Items="@HeaderHelpItems" />
             </div>
         </div>
         @if (Session.Area is not null)
@@ -32,7 +27,15 @@
         }
     </section>
 
-    @if (!Session.IsLoggedIn || Session.Area is null)
+    @if (IsXanhSmModule)
+    {
+        <XanhSmMainView />
+    }
+    else if (IsXanhSmTipModule)
+    {
+        <XanhSmTipView />
+    }
+    else if (!Session.IsLoggedIn || Session.Area is null)
     {
         <section class="data-card">
             <div class="empty-state login-required">
@@ -205,9 +208,39 @@
     private int ActiveTotalRows => _activeTab == "current" ? _current?.TotalRows ?? 0 : _archive?.TotalRows ?? 0;
     private bool Show(string key) => _columns.FirstOrDefault(x => x.Key == key)?.Visible ?? true;
 
-    private bool SupportsAliIntegration => Definition.Key is "Ali" or "customer-app" or "customer-promo" or "vnpay" or "xanh-sm";
-    private bool SupportsAliGoogleSheet => Definition.Key is "Ali" or "customer-app" or "customer-promo" or "vnpay" or "xanh-sm";
-    private bool SupportsGsmIntegration => Definition.Key is "xanh-sm" or "gsm-orders" or "gsm-cancel-orders" or "gsm-transactions";
+    private bool IsXanhSmModule => string.Equals(Definition.Key, "xanh-sm", StringComparison.OrdinalIgnoreCase);
+    private bool IsXanhSmTipModule => string.Equals(Definition.Key, "gsm-transactions", StringComparison.OrdinalIgnoreCase);
+    private bool SupportsAliIntegration => Definition.Key is "Ali" or "customer-app" or "customer-promo" or "vnpay";
+    private bool SupportsAliGoogleSheet => Definition.Key is "Ali" or "customer-app" or "customer-promo" or "vnpay";
+    private bool SupportsGsmIntegration => Definition.Key is "gsm-orders" or "gsm-cancel-orders";
+
+    private string HeaderTitle =>
+        IsXanhSmModule ? "XANH SM (GSM) · Cuốc xe" :
+        IsXanhSmTipModule ? "XANH SM (GSM) · Tip" :
+        Definition.Title;
+
+    private string HeaderHelpSummary =>
+        IsXanhSmModule ? "Tra cứu, Export file ZIP/Excel (A2:BA + Số tài cột BB) lưu vào Data Current và Push Google Sheet từ dòng A2." :
+        IsXanhSmTipModule ? "Chạy tách biệt hàm Transactions để lấy dữ liệu giao dịch Tip của tài xế Xanh SM khi cần." :
+        "Quản lý và đối soát dữ liệu trực tiếp trên bảng Current và Kho lưu trữ SQLite theo từng khu vực.";
+
+    private IReadOnlyList<string> HeaderHelpItems =>
+        IsXanhSmModule
+            ? [
+                "Search: Tra cứu nhanh cuốc xe theo khoảng thời gian Đặt cuốc bắt đầu / kết thúc (≤ 30 ngày) và Trạng thái.",
+                "Export (ZIP → Data Current): Tạo file ZIP trên Xanh SM, kiểm tra trạng thái đóng gói hoàn tất (SUCCESS), đọc trực tiếp Excel A2:BA + map Số tài (GPS Online) vào cột BB và lưu vào Database Current.",
+                "Push GoogleSheet: Chỉ cho phép đẩy khi Database Current đã có dữ liệu. Nhập Spreadsheet ID & Sheet Name → hệ thống xóa dữ liệu cũ từ A2 trước khi đẩy vùng A2:BB.",
+                "Grid hiển thị gọn 13 cột tượng trưng; bấm đúp (2 lần) vào dòng bất kỳ để mở Dialog Chi tiết cuốc xe."
+              ]
+            : IsXanhSmTipModule
+            ? [
+                "Chạy hoàn toàn độc lập với mục Cuốc xe — chỉ gọi API Transactions khi bạn bấm nút chạy.",
+                "Dữ liệu giao dịch Tip được lưu trực tiếp vào bảng SQLite cục bộ GsmTransactions."
+              ]
+            : [
+                "Current là vùng chỉnh sửa trực tiếp: hỗ trợ Thêm, Sửa, Xóa từng dòng như bảng tính.",
+                "Bấm 'Lưu vào Kho' để chốt dữ liệu Current vào Kho lưu trữ lịch sử của khu vực đang chọn."
+              ];
 
     protected override void OnInitialized()
     {

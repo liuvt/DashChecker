@@ -1,0 +1,1931 @@
+@using System.Globalization
+@using DashChecker.Extensions
+@using DashChecker.Models
+@using DashChecker.Servers.Interfaces
+@using DashChecker.Services
+@inject GsmService Gsm
+@inject IGgsCheckerServer GgsChecker
+@implements IDisposable
+
+<section class="data-card xanhsm-main-card">
+    <div class="data-toolbar">
+        <div>
+            <h2>Cuốc xe Xanh SM · @(IsArchiveTab ? "Kho lưu trữ lâu dài" : "Data Current & Đồng bộ")</h2>
+        </div>
+        <div class="toolbar-actions">
+            <span class="xanhsm-header-pill @(_exportCurrentCount > 0 ? "ok" : "info")">
+                <span>Current: <strong>@_exportCurrentCount.ToString("N0")</strong> dòng</span>
+            </span>
+            <span class="xanhsm-header-pill @(_archiveTotalCount > 0 ? "archive-pill" : "info")">
+                <span>Kho lưu trữ: <strong>@_archiveTotalCount.ToString("N0")</strong> dòng</span>
+            </span>
+            <span class="xanhsm-header-pill @(_gpsUpdatedToday ? "ok" : "info")"
+                  title="Nếu GPS Online chưa có danh sách mới trong ngày, hệ thống tự động gọi cập nhật GPS trước để map Biển số → Số tài">
+                <span>GPS Online: @(_gpsUpdatedToday ? "Đã cập nhật hôm nay" : "Tự động lấy mới khi chạy")</span>
+            </span>
+            <span class="xanhsm-header-pill @(Gsm.IsConnected ? "ok" : "warn")">
+                <span class="status-dot @(Gsm.IsConnected ? "pulse online-dot" : "offline-dot")"></span>
+                <span>@(Gsm.IsConnected ? $"XANH SM: {Gsm.ConnectedEmail}" : "Chưa kết nối tài khoản XANH SM")</span>
+            </span>
+            @if (!Gsm.IsConnected)
+            {
+                <NavLink class="btn secondary compact" href="/link-management">
+                    <span>⇄ Quản lý Liên kết</span>
+                </NavLink>
+            }
+        </div>
+    </div>
+
+    <!-- Thanh chuyển Tab: Current & Kho lưu trữ -->
+    <div class="data-tabs xanhsm-data-tabs">
+        <button type="button"
+                class="data-tab @(!IsArchiveTab ? "active" : "")"
+                disabled="@_busy"
+                @onclick='() => SwitchTabAsync("current")'>
+            <span>⚡ Current (Đồng bộ GSM)</span>
+            <span class="tab-count">@_exportCurrentCount.ToString("N0")</span>
+        </button>
+        <button type="button"
+                class="data-tab @(IsArchiveTab ? "active" : "")"
+                disabled="@_busy"
+                @onclick='() => SwitchTabAsync("archive")'>
+            <span>🗄️ Kho lưu trữ</span>
+            <span class="tab-count">@_archiveTotalCount.ToString("N0")</span>
+        </button>
+    </div>
+
+    <!-- Thanh điều kiện thời gian, Trạng thái, Mã chuyến đi, Search, Đồng bộ (GSM) & Chốt Lưu Kho -->
+    <div class="xanhsm-filter-section">
+        <div class="xanhsm-filter-bar with-order-id">
+            <label class="xanhsm-field">
+                <span>Đặt cuốc bắt đầu (dd/MM/yyyy HH:mm:ss)</span>
+                <input type="text"
+                       class="xanhsm-input"
+                       @bind="_startText"
+                       @bind:event="oninput"
+                       @bind:after="OnStartTextInput"
+                       @onblur="NormalizeStartTextOnBlur"
+                       placeholder="dd/MM/yyyy HH:mm:ss"
+                       disabled="@_busy" />
+            </label>
+
+            <label class="xanhsm-field">
+                <span>Đặt cuốc kết thúc (dd/MM/yyyy HH:mm:ss · Tối đa 30 ngày)</span>
+                <input type="text"
+                       class="xanhsm-input"
+                       @bind="_endText"
+                       @bind:event="oninput"
+                       @bind:after="OnEndTextInput"
+                       @onblur="NormalizeEndTextOnBlur"
+                       placeholder="dd/MM/yyyy HH:mm:ss"
+                       disabled="@_busy" />
+            </label>
+
+            <label class="xanhsm-field">
+                <span>Trạng thái</span>
+                <select class="xanhsm-select"
+                        @bind="_statusFilter"
+                        @bind:after="ResetToFirstPage"
+                        disabled="@_busy">
+                    <option value="all">Lấy toàn bộ</option>
+                    <option value="completed">Cuốc hoàn thành</option>
+                    <option value="cancelled">Cuốc Hủy</option>
+                </select>
+            </label>
+
+            <label class="xanhsm-field">
+                <span>Mã chuyến đi (Bỏ trống: theo ngày · Có mã: theo ID)</span>
+                <div class="xanhsm-orderid-input-wrap">
+                    <input type="text"
+                           class="xanhsm-input"
+                           @bind="_orderIdQuery"
+                           @bind:event="oninput"
+                           placeholder="Nhập mã chuyến đi (tùy chọn)..."
+                           disabled="@_busy" />
+                    @if (!string.IsNullOrWhiteSpace(_orderIdQuery))
+                    {
+                        <button type="button"
+                                class="xanhsm-clear-orderid"
+                                @onclick="ClearOrderIdQuery"
+                                disabled="@_busy"
+                                title="Xóa mã chuyến đi">✕</button>
+                    }
+                </div>
+            </label>
+
+            <div class="xanhsm-search-action">
+                <button type="button"
+                        class="btn primary xanhsm-search-btn"
+                        @onclick="ExecuteSearchAsync"
+                        disabled="@(_busy || (!HasOrderIdQuery && !IsValidRange))"
+                        title="@(IsArchiveTab ? "Lọc dữ liệu trong Kho lưu trữ theo khoảng thời gian / trạng thái / mã chuyến đi" : "Tra cứu dữ liệu đã đồng bộ về Local Current")">
+                    @if (_searching)
+                    {
+                        <span class="spinner"></span><span>Searching...</span>
+                    }
+                    else
+                    {
+                        <span>⌕</span><span>Search</span>
+                    }
+                </button>
+
+                @if (!IsArchiveTab)
+                {
+                    <button type="button"
+                            class="btn save xanhsm-export-btn"
+                            @onclick="ExecuteSyncGsmAsync"
+                            disabled="@(_busy || (!HasOrderIdQuery && !IsValidRange))"
+                            title="@(HasOrderIdQuery ? $"Gửi GET /order-statistic/v1/public/admin/order-detail/cancelled-driver/{_orderIdQuery.Trim()} và đồng bộ vào Local" : "Đồng bộ dữ liệu từ GSM theo Thời gian & Trạng thái (Toàn bộ: bỏ order_statuses, Cuốc Hủy: CANCELLED, Hoàn thành: COMPLETED) vào Local Data Current")">
+                        @if (_exportingZip)
+                        {
+                            <span class="spinner"></span><span>Đang đồng bộ...</span>
+                        }
+                        else
+                        {
+                            <span>🔄</span><span>Đồng bộ (GSM)</span>
+                        }
+                    </button>
+
+                    <button type="button"
+                            class="btn commit-archive-btn xanhsm-commit-btn"
+                            @onclick="ExecuteCommitToArchiveAsync"
+                            disabled="@(_busy || _exportCurrentCount <= 0)"
+                            title="Đẩy toàn bộ dữ liệu từ Current vào Kho lưu trữ (Upsert theo ID cuốc xe: trùng ID sẽ cập nhật số tiền/trạng thái mới nhất + CreatedAt, chưa có sẽ Insert mới)">
+                        @if (_committingArchive)
+                        {
+                            <span class="spinner"></span><span>Đang Lưu Kho...</span>
+                        }
+                        else
+                        {
+                            <span>📥</span><span>Chốt &amp; Lưu Kho</span>
+                        }
+                    </button>
+                }
+                else
+                {
+                    <button type="button"
+                            class="btn secondary xanhsm-export-btn"
+                            @onclick="LoadAllArchiveRowsAsync"
+                            disabled="@_busy"
+                            title="Hiển thị toàn bộ dữ liệu đang lưu trong Kho lưu trữ (không giới hạn khoảng ngày)">
+                        <span>↻</span><span>Toàn bộ Kho (@_archiveTotalCount.ToString("N0"))</span>
+                    </button>
+                }
+            </div>
+        </div>
+
+        <!-- Thanh Push GoogleSheet (Chỉ cho phép Push khi Data Current đã có dữ liệu) -->
+        <div class="xanhsm-gsheet-bar">
+            <label class="xanhsm-field">
+                <span>Google Spreadsheet ID (hoặc dán Link Google Sheet muốn Push)</span>
+                <input type="text"
+                       class="xanhsm-input"
+                       @bind="_targetSpreadsheetId"
+                       placeholder="14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y"
+                       disabled="@_busy" />
+            </label>
+
+            <label class="xanhsm-field">
+                <span>Sheet Name (Tên Sheet muốn Push từ dòng A2)</span>
+                <input type="text"
+                       class="xanhsm-input not-mono"
+                       @bind="_targetSheetName"
+                       placeholder="VD: ĐỐI TÁC GSM hoặc XANH SM"
+                       disabled="@_busy" />
+            </label>
+
+            <div class="xanhsm-gsheet-action">
+                <button type="button"
+                        class="btn gsheet-btn xanhsm-push-btn"
+                        @onclick="ExecutePushGoogleSheetAsync"
+                        disabled="@(_busy || FilteredRows.Count <= 0)"
+                        title="@(FilteredRows.Count <= 0 ? "Không có dữ liệu khớp bộ lọc hiện tại để Push lên Google Sheet" : $"Xóa toàn bộ dữ liệu cũ từ A2 và đẩy toàn bộ {FilteredRows.Count:N0} dòng đang được filter (vùng A2:BB) lên Google Sheet")">
+                    @if (_pushingSheet)
+                    {
+                        <span class="spinner"></span><span>Đang Push Sheet...</span>
+                    }
+                    else
+                    {
+                        <span>⇧</span><span>Push GoogleSheet (@(FilteredRows.Count > 0 ? $"{FilteredRows.Count:N0} dòng · A2:BB" : (_rows.Count > 0 ? "0 dòng khớp lọc" : "Chưa có Data")))</span>
+                    }
+                </button>
+
+                @if (!string.IsNullOrWhiteSpace(GoogleSheetViewUrl))
+                {
+                    <a class="btn view-data-btn xanhsm-view-btn"
+                       href="@GoogleSheetViewUrl"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       title="Mở trang Google Sheet trên tab trình duyệt mới">
+                        <span>↗</span><span>Xem Data</span>
+                    </a>
+                }
+                else
+                {
+                    <button type="button"
+                            class="btn view-data-btn xanhsm-view-btn"
+                            disabled
+                            title="Vui lòng nhập Google Spreadsheet ID hoặc Link Google Sheet để mở">
+                        <span>↗</span><span>Xem Data</span>
+                    </button>
+                }
+            </div>
+        </div>
+
+        @if (!IsValidRange)
+        {
+            <div class="inline-message error xanhsm-alert">
+                ⚠️ @RangeValidationError
+            </div>
+        }
+        @if (_busy && !string.IsNullOrWhiteSpace(_liveProgress))
+        {
+            <div class="inline-message xanhsm-alert progress">
+                <span class="spinner dark"></span>
+                <strong>@_liveProgress</strong>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(_message))
+        {
+            <div class="inline-message success xanhsm-alert">@_message</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="inline-message error xanhsm-alert">@_error</div>
+        }
+    </div>
+
+    <div class="kpi-grid xanhsm-kpi-grid">
+        <div class="kpi-card">
+            <span>Tổng số cuốc</span>
+            <strong>@FilteredRows.Count.ToString("N0")</strong>
+            <div class="kpi-breakdown">
+                <div class="kpi-sub-row"><span>Nguồn hiển thị:</span><b>@(IsArchiveTab ? "Kho lưu trữ" : "Data Current")</b></div>
+                <div class="kpi-sub-row"><span>Tổng đang tải:</span><b>@_rows.Count.ToString("N0") cuốc</b></div>
+            </div>
+        </div>
+        <div class="kpi-card revenue">
+            <span>Cuốc hoàn thành (COMPLETED)</span>
+            <strong>@FilteredCompletedCount.ToString("N0")</strong>
+            <div class="kpi-breakdown">
+                <div class="kpi-sub-row"><span>Tổng quãng đường:</span><b>@FilteredCompletedKm.ltvFormatKm() km</b></div>
+                <div class="kpi-sub-row"><span>Đang chạy / Khác:</span><b>@FilteredOtherActiveCount.ToString("N0")</b></div>
+            </div>
+        </div>
+        <div class="kpi-card warning">
+            <span>Cuốc Hủy (CANCELLED)</span>
+            <strong>@CancelledFoundVehicleCount.ToString("N0") / @FilteredCancelledCount.ToString("N0")</strong>
+            <div class="kpi-breakdown">
+                <div class="kpi-sub-row"><span>Tài xế hủy:</span><b>@DriverCancelledFoundCount.ToString("N0") / @DriverCancelledCount.ToString("N0")</b></div>
+                <div class="kpi-sub-row"><span>Khách hàng hủy:</span><b>@CustomerCancelledFoundCount.ToString("N0") / @CustomerCancelledCount.ToString("N0")</b></div>
+                <div class="kpi-sub-row"><span>Admin hủy:</span><b>@AdminCancelledFoundCount.ToString("N0") / @AdminCancelledCount.ToString("N0")</b></div>
+                <div class="kpi-sub-row"><span>Hệ thống hủy:</span><b>@SystemCancelledFoundCount.ToString("N0") / @SystemCancelledCount.ToString("N0")</b></div>
+            </div>
+        </div>
+        <div class="kpi-card emerald-card">
+            <span>Tổng thanh toán</span>
+            <strong>@TotalValidPayAmount.ltvVNDCurrency()</strong>
+            <div class="kpi-breakdown">
+                <div class="kpi-sub-row"><span>Tiền mặt (cash):</span><b>@CashPayAmount.ltvVNDCurrency()</b></div>
+                <div class="kpi-sub-row"><span>Tiền ví (ngoài cash):</span><b>@WalletPayAmount.ltvVNDCurrency()</b></div>
+            </div>
+        </div>
+        <div class="kpi-card">
+            <span>Đã map Số hiệu (GPS)</span>
+            <strong>@FilteredFoundVehicleCount.ToString("N0") / @FilteredRows.Count.ToString("N0")</strong>
+            <div class="kpi-breakdown">
+                <div class="kpi-sub-row"><span>Tìm thấy:</span><b>@FilteredFoundVehicleCount.ToString("N0")</b></div>
+                <div class="kpi-sub-row"><span>Không tìm thấy (-):</span><b>@FilteredMissingVehicleCount.ToString("N0")</b></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="grid-tools app-management-tools xanhsm-grid-tools">
+        <div class="xanhsm-grid-filters">
+            <div class="search-box xanhsm-search-box">
+                <span class="search-icon">⌕</span>
+                <input @bind="_keyword"
+                       @bind:event="oninput"
+                       @bind:after="ResetToFirstPage"
+                       placeholder="Tìm ID cuốc, Biển số, Điểm đi, Điểm đến, SĐT khách, SĐT tài xế, SAP ID, Số tài..." />
+            </div>
+
+            <div class="xanhsm-col-filter-group">
+                <label class="xanhsm-inline-filter @(_gridVehicleFilter != "all" ? "active" : "")">
+                    <span>Số tài:</span>
+                    <select @bind="_gridVehicleFilter" @bind:after="ResetToFirstPage">
+                        <option value="all">Tất cả (@_rows.Count.ToString("N0"))</option>
+                        <option value="found">Tìm thấy (@AllFoundVehicleCount.ToString("N0"))</option>
+                        <option value="missing">Không tìm thấy (@AllMissingVehicleCount.ToString("N0"))</option>
+                    </select>
+                </label>
+
+                <label class="xanhsm-inline-filter @(_gridStatusFilter != "all" ? "active" : "")">
+                    <span>Trạng thái:</span>
+                    <select @bind="_gridStatusFilter" @bind:after="ResetToFirstPage">
+                        <option value="all">Tất cả (@_rows.Count.ToString("N0"))</option>
+                        <option value="completed">Hoàn thành (@AllCompletedCount.ToString("N0"))</option>
+                        <option value="cancelled">Đã hủy (@AllCancelledCount.ToString("N0"))</option>
+                    </select>
+                </label>
+
+                @if (HasActiveGridFilter)
+                {
+                    <button type="button" class="btn ghost compact" @onclick="ClearAllGridFilters">Xóa lọc</button>
+                }
+            </div>
+        </div>
+
+        <div class="table-options">
+            <label class="xanhsm-pagesize-select" title="Số dòng hiển thị trên mỗi trang (50 - 100 - Tất cả)">
+                <span>View:</span>
+                <select @bind="_pageSize" @bind:after="ResetToFirstPage">
+                    <option value="50">50 dòng</option>
+                    <option value="100">100 dòng</option>
+                    <option value="0">Tất cả</option>
+                </select>
+            </label>
+            <span class="xanhsm-dblclick-hint">Bấm đúp (2 lần) xem chi tiết</span>
+            <div class="result-count"><strong>@FilteredRows.Count.ToString("N0")</strong> cuốc</div>
+        </div>
+    </div>
+
+    <div class="table-frame app-management-frame xanhsm-table-frame">
+        <table class="data-grid xanhsm-compact-grid">
+            <thead>
+                <tr>
+                    <th class="col-no">#</th>
+                    <th class="col-order">Mã Đơn (ID)</th>
+                    <th class="col-vehicle">Số hiệu</th>
+                    <th class="col-plate">Biển số</th>
+                    <th class="col-time">Thời điểm Tạo</th>
+                    <th class="col-status">Trạng Thái</th>
+                    <th class="number-col col-dist">Khoảng cách</th>
+                    <th class="money-col col-fee">Đơn giá</th>
+                    <th class="money-col col-pay">Thanh Toán</th>
+                    <th class="col-method">Loại TT</th>
+                    <th class="col-driver">Lái xe / SĐT / SAP</th>
+                    <th class="col-phone">SĐT Khách</th>
+                    <th class="col-pickup">Điểm đi (Đón)</th>
+                    <th class="col-pickup">Điểm đến (Trả)</th>
+                    @if (IsArchiveTab)
+                    {
+                        <th class="col-time">Lưu Kho (CreatedAt)</th>
+                    }
+                    <th class="col-actions">Thao tác</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (_loadingLocal && _rows.Count == 0)
+                {
+                    <tr>
+                        <td colspan="@GridColSpan" class="empty-table-cell">
+                            <span class="spinner dark" style="margin-right:8px"></span>
+                            <span>@(_liveProgress ?? "Đang đọc dữ liệu cuốc Xanh SM...")</span>
+                        </td>
+                    </tr>
+                }
+                else if (PagedRows.Count == 0)
+                {
+                    <tr>
+                        <td colspan="@GridColSpan" class="empty-table-cell">
+                            @if (_rows.Count > 0 && HasActiveGridFilter)
+                            {
+                                <span>Không có cuốc xe nào khớp bộ lọc hiện tại. </span>
+                                <button type="button" class="link-button" @onclick="ClearAllGridFilters">Xóa bộ lọc</button>
+                            }
+                            else if (IsArchiveTab)
+                            {
+                                <span>Kho lưu trữ chưa có dữ liệu khớp điều kiện. Hãy chuyển sang Tab <strong>Current</strong> và bấm <strong>Chốt &amp; Lưu Kho</strong>.</span>
+                            }
+                            else
+                            {
+                                <span>Chưa có dữ liệu khớp điều kiện. Hãy bấm <strong>Đồng bộ (GSM)</strong> để tải dữ liệu về Local hoặc chỉnh điều kiện rồi bấm <strong>Search</strong>.</span>
+                            }
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @for (var idx = 0; idx < PagedRows.Count; idx++)
+                    {
+                        var r = PagedRows[idx];
+                        var displayNo = PageStartRow + idx;
+                        var hasVehicleNo = HasVehicleNo(r);
+                        <tr class="xanhsm-clickable-row @(_selectedTrip?.OrderId == r.OrderId && !string.IsNullOrWhiteSpace(r.OrderId) ? "row-selected" : "")"
+                            @ondblclick="() => OpenTripDetail(r)"
+                            title="Bấm đúp 2 lần để xem chi tiết cuốc xe @r.OrderId">
+                            <td class="col-no">@displayNo</td>
+                            <td class="col-order" title="@r.OrderId">
+                                <span class="xanhsm-order-code">@DisplayOrDash(r.OrderId)</span>
+                            </td>
+                            <td class="col-vehicle">
+                                @if (hasVehicleNo)
+                                {
+                                    <span class="trip-code">@r.VehicleNo</span>
+                                }
+                                else
+                                {
+                                    <span class="xanhsm-dash">-</span>
+                                }
+                            </td>
+                            <td class="col-plate">
+                                @if (!string.IsNullOrWhiteSpace(r.LicensePlate))
+                                {
+                                    <span class="plate-badge">@r.LicensePlate</span>
+                                }
+                                else
+                                {
+                                    <span class="xanhsm-dash">-</span>
+                                }
+                            </td>
+                            <td class="col-time">@DisplayOrDash(r.CreateTime)</td>
+                            <td class="col-status">
+                                <span class="xanhsm-trip-status @GetTripStatusCss(r)">@FormatStatusLabel(r.Status)</span>
+                            </td>
+                            <td class="number-col col-dist">@r.Distance.ltvFormatKm()</td>
+                            <td class="money-col col-fee">@r.TotalFee.ltvVNDCurrency()</td>
+                            <td class="money-col col-pay">@r.TotalPay.ltvVNDCurrency()</td>
+                            <td class="col-method">@DisplayOrDash(r.PaymentMethod)</td>
+                            <td class="col-driver" title="@($"{r.DriverName} · SĐT: {r.DriverPhone} · SAP: {r.SapProfileId}")">
+                                <div class="xanhsm-driver-cell">
+                                    <span>@DisplayOrDash(r.DriverName)</span>
+                                    @if (!string.IsNullOrWhiteSpace(r.DriverPhone) || !string.IsNullOrWhiteSpace(r.SapProfileId))
+                                    {
+                                        <small>
+                                            @(!string.IsNullOrWhiteSpace(r.SapProfileId) ? $"[{r.SapProfileId}] " : "")@r.DriverPhone
+                                        </small>
+                                    }
+                                </div>
+                            </td>
+                            <td class="col-phone">@DisplayOrDash(r.CustomerPhone)</td>
+                            <td class="col-pickup" title="@r.PickUpAddress">@DisplayOrDash(r.PickUpAddress)</td>
+                            <td class="col-pickup" title="@r.DropOffAddress">@DisplayOrDash(r.DropOffAddress)</td>
+                            @if (IsArchiveTab)
+                            {
+                                <td class="col-time">
+                                    @(r.SavedCreatedAt.HasValue ? r.SavedCreatedAt.Value.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture) : "-")
+                                </td>
+                            }
+                            <td class="col-actions" @ondblclick:stopPropagation="true">
+                                <div class="xanhsm-row-actions">
+                                    <button type="button"
+                                            class="mini-btn edit"
+                                            disabled="@_busy"
+                                            @onclick="() => OpenEditTripDialog(r)"
+                                            title="Sửa thông tin cuốc xe @r.OrderId">
+                                        Sửa
+                                    </button>
+                                    <button type="button"
+                                            class="mini-btn delete"
+                                            disabled="@_busy"
+                                            @onclick="() => ConfirmDeleteTrip(r)"
+                                            title="Xóa cuốc xe @r.OrderId">
+                                        Xóa
+                                    </button>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+
+    @if (FilteredRows.Count > 0)
+    {
+        <div class="pager xanhsm-pager">
+            <span class="xanhsm-pager-summary">
+                Hiển thị <strong>@PageStartRow.ToString("N0")–@PageEndRow.ToString("N0")</strong> / <strong>@FilteredRows.Count.ToString("N0")</strong> cuốc
+                · Trang <strong>@_page</strong> / <strong>@TotalPages</strong>
+            </span>
+
+            @if (TotalPages > 1)
+            {
+                <div class="xanhsm-page-numbers" aria-label="Phân trang danh sách cuốc xe">
+                    <button type="button"
+                            class="page-num-btn nav"
+                            disabled="@(_page <= 1)"
+                            @onclick="() => GoToPage(1)"
+                            title="Trang đầu">«</button>
+                    <button type="button"
+                            class="page-num-btn nav"
+                            disabled="@(_page <= 1)"
+                            @onclick="PrevPage"
+                            title="Trang trước">‹</button>
+
+                    @foreach (var token in CenteredPageTokens)
+                    {
+                        if (token < 0)
+                        {
+                            <span class="page-ellipsis">…</span>
+                        }
+                        else
+                        {
+                            var targetPage = token;
+                            <button type="button"
+                                    class="page-num-btn @(targetPage == _page ? "active" : "")"
+                                    @onclick="() => GoToPage(targetPage)">
+                                @targetPage
+                            </button>
+                        }
+                    }
+
+                    <button type="button"
+                            class="page-num-btn nav"
+                            disabled="@(_page >= TotalPages)"
+                            @onclick="NextPage"
+                            title="Trang sau">›</button>
+                    <button type="button"
+                            class="page-num-btn nav"
+                            disabled="@(_page >= TotalPages)"
+                            @onclick="() => GoToPage(TotalPages)"
+                            title="Trang cuối">»</button>
+                </div>
+            }
+
+            <div class="xanhsm-pager-controls">
+                <label class="xanhsm-pagesize-select">
+                    <span>View:</span>
+                    <select @bind="_pageSize" @bind:after="ResetToFirstPage">
+                        <option value="50">50</option>
+                        <option value="100">100</option>
+                        <option value="0">Tất cả</option>
+                    </select>
+                </label>
+            </div>
+        </div>
+    }
+</section>
+
+@if (_selectedTrip is not null)
+{
+    <div class="modal-backdrop help-modal-backdrop" @onclick="CloseTripDetail">
+        <div class="xanhsm-detail-dialog" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+            <div class="xanhsm-detail-head">
+                <div class="xanhsm-detail-title-group">
+                    <span class="xanhsm-detail-icon @GetTripStatusCss(_selectedTrip)">🚕</span>
+                    <div class="xanhsm-detail-head-meta">
+                        <div class="xanhsm-detail-title-row">
+                            <h3>Chi tiết cuốc xe</h3>
+                            <span class="xanhsm-trip-status @GetTripStatusCss(_selectedTrip)">
+                                @FormatStatusLabel(_selectedTrip.Status)
+                            </span>
+                            @if (!string.IsNullOrWhiteSpace(_selectedTrip.ServiceName) || !string.IsNullOrWhiteSpace(_selectedTrip.VehicleModel))
+                            {
+                                <span class="xanhsm-service-pill">
+                                    @(!string.IsNullOrWhiteSpace(_selectedTrip.ServiceName) ? _selectedTrip.ServiceName : _selectedTrip.VehicleModel)
+                                </span>
+                            }
+                        </div>
+                        <div class="xanhsm-detail-subrow">
+                            <span>Mã đơn: <strong class="xanhsm-code-tag">@DisplayOrDash(_selectedTrip.OrderId)</strong></span>
+                            @if (!string.IsNullOrWhiteSpace(_selectedTrip.CreateTime))
+                            {
+                                <span class="sub-dot">•</span>
+                                <span>Tạo lúc: <strong>@_selectedTrip.CreateTime</strong></span>
+                            }
+                            @if (_selectedTrip.IsArchiveRecord && _selectedTrip.SavedCreatedAt.HasValue)
+                            {
+                                <span class="sub-dot">•</span>
+                                <span>Lưu Kho (CreatedAt): <strong>@_selectedTrip.SavedCreatedAt.Value.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture)</strong></span>
+                            }
+                        </div>
+                    </div>
+                </div>
+                <button type="button" class="help-dialog-close xanhsm-close-x" @onclick="CloseTripDetail" aria-label="Đóng">
+                    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="18" y1="6" x2="6" y2="18" />
+                        <line x1="6" y1="6" x2="18" y2="18" />
+                    </svg>
+                </button>
+            </div>
+
+            <div class="xanhsm-detail-body">
+                <!-- Dải KPI 1: Tóm tắt Đơn giá, Thanh toán, Khoảng cách & Loại thanh toán -->
+                <div class="xanhsm-detail-kpi-strip">
+                    <div class="xanhsm-detail-kpi-box">
+                        <span>Đơn giá</span>
+                        <strong class="mono">@_selectedTrip.TotalFee.ltvVNDCurrency()</strong>
+                        <small>Cước gốc: @((_selectedTrip.BaseFee > 0 ? _selectedTrip.BaseFee : _selectedTrip.TotalFee).ltvVNDCurrency())</small>
+                    </div>
+                    <div class="xanhsm-detail-kpi-box emerald">
+                        <span>Thanh Toán</span>
+                        <strong class="mono">@_selectedTrip.TotalPay.ltvVNDCurrency()</strong>
+                        <small>Thực thu đơn hàng</small>
+                    </div>
+                    <div class="xanhsm-detail-kpi-box">
+                        <span>Khoảng cách</span>
+                        <strong class="mono">@_selectedTrip.Distance.ltvFormatKm() km</strong>
+                        <small>Quãng đường di chuyển</small>
+                    </div>
+                    <div class="xanhsm-detail-kpi-box blue">
+                        <span>Loại thanh toán</span>
+                        <strong>@DisplayOrDash(_selectedTrip.PaymentMethod)</strong>
+                        <small>@(IsCashPayment(_selectedTrip.PaymentMethod) ? "Tiền mặt (cash)" : "Ví / Thẻ (ngoài cash)")</small>
+                    </div>
+                </div>
+
+                <!-- Dải KPI 2: Chi tiết các khoản phí (Phí cầu đường, Tiền khuyến mãi, Tiền Tiếp, Surcharge Fee) -->
+                <div class="xanhsm-detail-kpi-strip fee-breakdown-strip">
+                    <div class="xanhsm-detail-kpi-box @(_selectedTrip.TollFee > 0 ? "amber" : "")">
+                        <span>Phí cầu đường</span>
+                        <strong class="mono">@_selectedTrip.TollFee.ltvVNDCurrency()</strong>
+                        <small>Cầu đường / Trạm thu phí</small>
+                    </div>
+                    <div class="xanhsm-detail-kpi-box @(_selectedTrip.DiscountAmount > 0 ? "rose" : "")">
+                        <span>Tiền khuyến mãi</span>
+                        <strong class="mono">@_selectedTrip.DiscountAmount.ltvVNDCurrency()</strong>
+                        <small>Giảm giá / Voucher (Discount)</small>
+                    </div>
+                    <div class="xanhsm-detail-kpi-box @(_selectedTrip.Tip > 0 ? "teal" : "")">
+                        <span>Tiền Tiếp</span>
+                        <strong class="mono">@_selectedTrip.Tip.ltvVNDCurrency()</strong>
+                        <small>Khách thưởng thêm (Tip)</small>
+                    </div>
+                    <div class="xanhsm-detail-kpi-box @(_selectedTrip.SurchargeFee > 0 ? "purple" : "")">
+                        <span>Surcharge Fee</span>
+                        <strong class="mono">@_selectedTrip.SurchargeFee.ltvVNDCurrency()</strong>
+                        <small>Phụ phí chuyến đi</small>
+                    </div>
+                </div>
+
+                <!-- Bố cục 2 cột rộng rãi: Trái (Phương tiện, Lái xe, Thời gian) - Phải (Khách hàng, Lộ trình, Hủy chuyến) -->
+                <div class="xanhsm-detail-main-columns">
+                    <div class="xanhsm-detail-col">
+                        <div class="xanhsm-detail-section">
+                            <div class="xanhsm-detail-section-title">Phương tiện &amp; Lái xe</div>
+                            <div class="xanhsm-detail-grid two-cols">
+                                <div class="xanhsm-detail-item">
+                                    <span>Số hiệu / Số tài (GPS Online)</span>
+                                    <strong>
+                                        @if (HasVehicleNo(_selectedTrip))
+                                        {
+                                            <span class="trip-code">@_selectedTrip.VehicleNo</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="xanhsm-dash">Chưa map (-)</span>
+                                        }
+                                    </strong>
+                                </div>
+                                <div class="xanhsm-detail-item">
+                                    <span>Biển số xe</span>
+                                    <strong>
+                                        @if (!string.IsNullOrWhiteSpace(_selectedTrip.LicensePlate))
+                                        {
+                                            <span class="plate-badge">@_selectedTrip.LicensePlate</span>
+                                        }
+                                        else
+                                        {
+                                            <span>-</span>
+                                        }
+                                    </strong>
+                                </div>
+                                <div class="xanhsm-detail-item">
+                                    <span>Họ tên Lái xe</span>
+                                    <strong>@DisplayOrDash(_selectedTrip.DriverName)</strong>
+                                </div>
+                                <div class="xanhsm-detail-item">
+                                    <span>SĐT Lái xe</span>
+                                    <strong class="mono">@DisplayOrDash(_selectedTrip.DriverPhone)</strong>
+                                </div>
+                                <div class="xanhsm-detail-item">
+                                    <span>Khu vực / Tỉnh thành</span>
+                                    <strong>@DisplayOrDash(!string.IsNullOrWhiteSpace(_selectedTrip.PickupCity) ? _selectedTrip.PickupCity : _selectedTrip.AreaCode)</strong>
+                                </div>
+                                <div class="xanhsm-detail-item">
+                                    <span>Dịch vụ / Dòng xe</span>
+                                    <strong>@DisplayOrDash(!string.IsNullOrWhiteSpace(_selectedTrip.ServiceName) ? _selectedTrip.ServiceName : _selectedTrip.VehicleModel)</strong>
+                                </div>
+                                @if (!string.IsNullOrWhiteSpace(_selectedTrip.SapProfileId) || !string.IsNullOrWhiteSpace(_selectedTrip.Depot))
+                                {
+                                    <div class="xanhsm-detail-item">
+                                        <span>Mã tài xế (SAP Profile ID)</span>
+                                        <strong class="mono">@DisplayOrDash(_selectedTrip.SapProfileId)</strong>
+                                    </div>
+                                    <div class="xanhsm-detail-item">
+                                        <span>Bãi xe / Depot</span>
+                                        <strong>@DisplayOrDash(_selectedTrip.Depot)</strong>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+
+                        <div class="xanhsm-detail-section">
+                            <div class="xanhsm-detail-section-title">Mốc thời gian cuốc xe</div>
+                            <div class="xanhsm-detail-grid three-cols">
+                                <div class="xanhsm-detail-item">
+                                    <span>Thời điểm Tạo</span>
+                                    <strong class="mono">@DisplayOrDash(_selectedTrip.CreateTime)</strong>
+                                </div>
+                                <div class="xanhsm-detail-item">
+                                    <span>Thời điểm Đặt</span>
+                                    <strong class="mono">@DisplayOrDash(_selectedTrip.OrderTime)</strong>
+                                </div>
+                                <div class="xanhsm-detail-item">
+                                    <span>Thời điểm Hoàn thành</span>
+                                    <strong class="mono">@DisplayOrDash(_selectedTrip.CompletedTime)</strong>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="xanhsm-detail-col">
+                        <div class="xanhsm-detail-section">
+                            <div class="xanhsm-detail-section-title">Khách hàng &amp; Lộ trình di chuyển</div>
+                            <div class="xanhsm-detail-grid two-cols">
+                                <div class="xanhsm-detail-item">
+                                    <span>SĐT Khách hàng</span>
+                                    <strong class="mono">@DisplayOrDash(_selectedTrip.CustomerPhone)</strong>
+                                </div>
+                                <div class="xanhsm-detail-item">
+                                    <span>Tên Khách / Mã tham chiếu</span>
+                                    <strong>@DisplayOrDash(!string.IsNullOrWhiteSpace(_selectedTrip.CustomerName) ? _selectedTrip.CustomerName : _selectedTrip.SapProfileId)</strong>
+                                </div>
+                            </div>
+
+                            <div class="xanhsm-route-box">
+                                <div class="xanhsm-route-point pickup">
+                                    <span class="route-dot pickup-dot"></span>
+                                    <div>
+                                        <small>Điểm đón</small>
+                                        <p>@DisplayOrDash(_selectedTrip.PickUpAddress)</p>
+                                    </div>
+                                </div>
+                                <div class="xanhsm-route-divider"></div>
+                                <div class="xanhsm-route-point dropoff">
+                                    <span class="route-dot dropoff-dot"></span>
+                                    <div>
+                                        <small>Điểm trả / Điểm đến</small>
+                                        <p>@DisplayOrDash(_selectedTrip.DropOffAddress)</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        @if (IsCancelledRow(_selectedTrip) || !string.IsNullOrWhiteSpace(_selectedTrip.CancelBy) || !string.IsNullOrWhiteSpace(_selectedTrip.CancelReason))
+                        {
+                            <div class="xanhsm-detail-section cancel-section">
+                                <div class="xanhsm-detail-section-title">Thông tin Hủy chuyến</div>
+                                <div class="xanhsm-detail-grid two-cols">
+                                    <div class="xanhsm-detail-item">
+                                        <span>Người hủy (Cancel By)</span>
+                                        <strong>@FormatCancelByLabel(_selectedTrip.CancelBy)</strong>
+                                    </div>
+                                    <div class="xanhsm-detail-item">
+                                        <span>Lý do hủy chuyến</span>
+                                        <strong>@DisplayOrDash(_selectedTrip.CancelReason)</strong>
+                                    </div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <!-- Toàn bộ dữ liệu Export (A2:BB) chia 4 cột rộng gọn gàng -->
+                @if (_selectedTrip.ExtraExportFields.Count > 0)
+                {
+                    <details class="xanhsm-detail-section xanhsm-extra-details">
+                        <summary class="xanhsm-extra-summary">
+                            <span class="xanhsm-detail-section-title" style="margin:0">Toàn bộ trường dữ liệu Export Excel (A2:BB · @_selectedTrip.ExtraExportFields.Count trường có giá trị)</span>
+                            <span class="xanhsm-expand-hint">Bấm để mở rộng / thu gọn</span>
+                        </summary>
+                        <div class="xanhsm-detail-grid four-cols xanhsm-extra-grid">
+                            @foreach (var kv in _selectedTrip.ExtraExportFields)
+                            {
+                                <div class="xanhsm-detail-item extra-cell">
+                                    <span>@kv.Key</span>
+                                    <strong>@kv.Value</strong>
+                                </div>
+                            }
+                        </div>
+                    </details>
+                }
+            </div>
+
+            <div class="xanhsm-detail-foot">
+                <div class="xanhsm-detail-nav">
+                    <button type="button"
+                            class="btn secondary compact"
+                            disabled="@(!CanSelectPrevTrip)"
+                            @onclick="SelectPrevTrip">
+                        ← Cuốc trước
+                    </button>
+                    <button type="button"
+                            class="btn secondary compact"
+                            disabled="@(!CanSelectNextTrip)"
+                            @onclick="SelectNextTrip">
+                        Cuốc tiếp →
+                    </button>
+                    @if (SelectedTripIndex >= 0)
+                    {
+                        <span class="xanhsm-detail-pos">Cuốc <strong>@(SelectedTripIndex + 1)</strong> / <strong>@FilteredRows.Count.ToString("N0")</strong></span>
+                    }
+                </div>
+                <div class="xanhsm-detail-nav">
+                    <button type="button" class="btn secondary compact" @onclick="() => { var t = _selectedTrip; CloseTripDetail(); if (t is not null) OpenEditTripDialog(t); }">✏️ Sửa cuốc này</button>
+                    <button type="button" class="btn primary compact xanhsm-detail-close-btn" @onclick="CloseTripDetail">Đóng</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Dialog Sửa cuốc xe (Hỗ trợ cả Current & Kho lưu trữ) -->
+@if (_editingModel is not null)
+{
+    <div class="modal-backdrop help-modal-backdrop" @onclick="CloseEditTripDialog">
+        <div class="xanhsm-detail-dialog xanhsm-edit-dialog" role="dialog" aria-modal="true" @onclick:stopPropagation="true">
+            <div class="xanhsm-detail-head">
+                <div class="xanhsm-detail-title-group">
+                    <span class="xanhsm-detail-icon">✏️</span>
+                    <div class="xanhsm-detail-head-meta">
+                        <div class="xanhsm-detail-title-row">
+                            <h3>Chỉnh sửa cuốc xe · @(_editingModel.IsArchive ? "Kho lưu trữ" : "Current")</h3>
+                        </div>
+                        <div class="xanhsm-detail-subrow">
+                            <span>Mã đơn (ID): <strong class="xanhsm-code-tag">@DisplayOrDash(_editingModel.OrderId)</strong></span>
+                        </div>
+                    </div>
+                </div>
+                <button type="button" class="help-dialog-close xanhsm-close-x" @onclick="CloseEditTripDialog" aria-label="Đóng">✕</button>
+            </div>
+
+            <div class="xanhsm-detail-body">
+                <div class="xanhsm-detail-section">
+                    <div class="xanhsm-detail-section-title">Phương tiện, Trạng thái &amp; Thanh toán</div>
+                    <div class="xanhsm-detail-grid four-cols">
+                        <label class="xanhsm-field">
+                            <span>Số tài</span>
+                            <input type="text" class="xanhsm-input" @bind="_editingModel.VehicleNo" placeholder="VD: BL3059 hoặc -" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Biển số xe</span>
+                            <input type="text" class="xanhsm-input" @bind="_editingModel.LicensePlate" placeholder="VD: 94H-006.02" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Trạng thái</span>
+                            <select class="xanhsm-select" @bind="_editingModel.Status">
+                                <option value="COMPLETED">COMPLETED (Hoàn thành)</option>
+                                <option value="CANCELLED">CANCELLED (Đã hủy)</option>
+                                <option value="IN PROCESS">IN PROCESS (Đang chạy)</option>
+                                <option value="SCHEDULING">SCHEDULING (Hẹn lịch)</option>
+                            </select>
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Loại thanh toán</span>
+                            <input type="text" class="xanhsm-input" @bind="_editingModel.PaymentMethod" placeholder="cash, momo, business_card..." />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Khoảng cách (km)</span>
+                            <input type="number" step="0.01" class="xanhsm-input" @bind="_editingModel.Distance" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Đơn giá (VNĐ)</span>
+                            <input type="number" step="1000" class="xanhsm-input" @bind="_editingModel.TotalFee" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Thanh Toán (VNĐ)</span>
+                            <input type="number" step="1000" class="xanhsm-input" @bind="_editingModel.TotalPay" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Phí cầu đường (VNĐ)</span>
+                            <input type="number" step="1000" class="xanhsm-input" @bind="_editingModel.TollFee" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Tiền khuyến mãi (VNĐ)</span>
+                            <input type="number" step="1000" class="xanhsm-input" @bind="_editingModel.DiscountAmount" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Tiền Tiếp / Tip (VNĐ)</span>
+                            <input type="number" step="1000" class="xanhsm-input" @bind="_editingModel.Tip" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Surcharge Fee (VNĐ)</span>
+                            <input type="number" step="1000" class="xanhsm-input" @bind="_editingModel.SurchargeFee" />
+                        </label>
+                    </div>
+                </div>
+
+                <div class="xanhsm-detail-section">
+                    <div class="xanhsm-detail-section-title">Tài xế, Khách hàng &amp; Lộ trình</div>
+                    <div class="xanhsm-detail-grid four-cols">
+                        <label class="xanhsm-field">
+                            <span>Họ tên Lái xe</span>
+                            <input type="text" class="xanhsm-input not-mono" @bind="_editingModel.DriverName" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>SĐT Tài xế</span>
+                            <input type="text" class="xanhsm-input" @bind="_editingModel.DriverPhone" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>SAP ID</span>
+                            <input type="text" class="xanhsm-input" @bind="_editingModel.SapProfileId" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>SĐT Khách</span>
+                            <input type="text" class="xanhsm-input" @bind="_editingModel.CustomerPhone" />
+                        </label>
+                    </div>
+
+                    <div class="xanhsm-detail-grid two-cols" style="margin-top:12px">
+                        <label class="xanhsm-field">
+                            <span>Điểm đi (Điểm đón)</span>
+                            <input type="text" class="xanhsm-input not-mono" @bind="_editingModel.PickUpAddress" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Điểm đến (Điểm trả)</span>
+                            <input type="text" class="xanhsm-input not-mono" @bind="_editingModel.DropOffAddress" />
+                        </label>
+                    </div>
+
+                    <div class="xanhsm-detail-grid four-cols" style="margin-top:12px">
+                        <label class="xanhsm-field">
+                            <span>Thời điểm Tạo</span>
+                            <input type="text" class="xanhsm-input" @bind="_editingModel.CreateTime" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Thời điểm Hoàn thành</span>
+                            <input type="text" class="xanhsm-input" @bind="_editingModel.CompletedTime" />
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Người hủy (Cancel By)</span>
+                            <select class="xanhsm-select" @bind="_editingModel.CancelBy">
+                                <option value="">-- Không --</option>
+                                <option value="DRIVER">DRIVER (Tài xế)</option>
+                                <option value="CUSTOMER">CUSTOMER (Khách hàng)</option>
+                                <option value="ADMIN">ADMIN (Quản trị)</option>
+                                <option value="SYSTEM">SYSTEM (Hệ thống)</option>
+                            </select>
+                        </label>
+                        <label class="xanhsm-field">
+                            <span>Lý do hủy</span>
+                            <input type="text" class="xanhsm-input not-mono" @bind="_editingModel.CancelReason" />
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="xanhsm-detail-foot">
+                <span></span>
+                <div class="xanhsm-detail-nav">
+                    <button type="button" class="btn secondary compact" disabled="@_savingRowEdit" @onclick="CloseEditTripDialog">Hủy</button>
+                    <button type="button" class="btn save compact" disabled="@_savingRowEdit" @onclick="SaveTripEditAsync">
+                        @if (_savingRowEdit)
+                        {
+                            <span class="spinner"></span><span>Đang lưu...</span>
+                        }
+                        else
+                        {
+                            <span>💾 Lưu cập nhật</span>
+                        }
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+<!-- Dialog Xác nhận Xóa cuốc xe -->
+@if (_deletingTrip is not null)
+{
+    <div class="confirm-backdrop" @onclick="CancelDeleteTrip">
+        <div class="confirm-dialog" @onclick:stopPropagation="true">
+            <div class="confirm-icon danger">!</div>
+            <div class="confirm-content">
+                <h3>Xóa cuốc xe khỏi @(IsArchiveTab ? "Kho lưu trữ" : "Current")?</h3>
+                <p>
+                    Bạn có chắc muốn xóa cuốc xe mã <strong>@DisplayOrDash(_deletingTrip.OrderId)</strong>
+                    (Biển số: <strong>@DisplayOrDash(_deletingTrip.LicensePlate)</strong> · Số tài: <strong>@DisplayOrDash(_deletingTrip.VehicleNo)</strong>)?
+                </p>
+                <div class="row-actions" style="margin-top:16px; justify-content:flex-end;">
+                    <button type="button" class="btn secondary compact" disabled="@_deletingRowBusy" @onclick="CancelDeleteTrip">Hủy</button>
+                    <button type="button" class="btn danger compact" disabled="@_deletingRowBusy" @onclick="ExecuteDeleteTripAsync">
+                        @(_deletingRowBusy ? "Đang xóa..." : "🗑️ Xác nhận Xóa")
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string _activeTab = "current"; // "current" | "archive"
+    private bool IsArchiveTab => _activeTab == "archive";
+    private int GridColSpan => IsArchiveTab ? 16 : 15;
+
+    private int _pageSize = 50; // Mặc định 50 dòng/trang (hỗ trợ chọn 50 - 100 - 0 [Tất cả])
+
+    // Tự động lấy ngày N-1 (05:00:00) và ngày N (05:00:00)
+    private DateTime _startDate = VietnamClock.Now.Date.AddDays(-1).AddHours(5);
+    private DateTime _endDate = VietnamClock.Now.Date.AddHours(5);
+    private string _startText = string.Empty;
+    private string _endText = string.Empty;
+    private string _statusFilter = "all"; // Điều kiện Trạng thái gửi lên API Đồng bộ (GSM) & lọc Search Local
+    private string _orderIdQuery = string.Empty; // Textbox Mã chuyến đi
+
+    private bool HasOrderIdQuery => !string.IsNullOrWhiteSpace(_orderIdQuery);
+
+    // Bộ lọc trực tiếp trên các cột của GridView
+    private string _gridVehicleFilter = "all"; // all | found | missing
+    private string _gridStatusFilter = "all";  // all | completed | cancelled
+
+    private string _targetSpreadsheetId = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y";
+    private string _targetSheetName = "XANH SM";
+
+    private string _keyword = string.Empty;
+    private int _page = 1;
+    private int _exportCurrentCount;
+    private int _archiveTotalCount;
+    private bool _loadingLocal;
+    private bool _searching;
+    private bool _exportingZip;
+    private bool _committingArchive;
+    private bool _pushingSheet;
+    private bool _savingRowEdit;
+    private bool _deletingRowBusy;
+    private bool _gpsUpdatedToday;
+
+    private bool _busy =>
+        _loadingLocal || _searching || _exportingZip || _committingArchive ||
+        _pushingSheet || _savingRowEdit || _deletingRowBusy;
+
+    private string? _parseError;
+    private string? _liveProgress;
+    private string? _message;
+    private string? _error;
+
+    private List<XanhSmTripRow> _rows = [];
+    private XanhSmTripRow? _selectedTrip;
+    private XanhSmTripEditModel? _editingModel;
+    private XanhSmTripRow? _deletingTrip;
+
+    private string GoogleSheetViewUrl => BuildGoogleSheetViewUrl(_targetSpreadsheetId);
+
+    private bool HasActiveGridFilter =>
+        !string.IsNullOrWhiteSpace(_keyword) ||
+        _gridVehicleFilter != "all" ||
+        _gridStatusFilter != "all";
+
+    private int AllFoundVehicleCount => _rows.Count(HasVehicleNo);
+    private int AllMissingVehicleCount => _rows.Count - AllFoundVehicleCount;
+    private int AllCompletedCount => _rows.Count(IsCompletedRow);
+    private int AllCancelledCount => _rows.Count(IsCancelledRow);
+
+    private int FilteredFoundVehicleCount => FilteredRows.Count(HasVehicleNo);
+    private int FilteredMissingVehicleCount => FilteredRows.Count - FilteredFoundVehicleCount;
+    private int FilteredCompletedCount => FilteredRows.Count(IsCompletedRow);
+    private decimal FilteredCompletedKm => FilteredRows.Where(IsCompletedRow).Sum(x => x.Distance);
+    private int FilteredCancelledCount => FilteredRows.Count(IsCancelledRow);
+    private int FilteredOtherActiveCount => Math.Max(0, FilteredRows.Count - FilteredCompletedCount - FilteredCancelledCount);
+
+    // Thống kê chi tiết Cuốc Hủy (CANCELLED): Số tài tìm được / Tổng cuốc hủy theo từng nhóm
+    private int CancelledFoundVehicleCount => FilteredRows.Count(x => IsCancelledRow(x) && HasVehicleNo(x));
+
+    private int DriverCancelledCount => FilteredRows.Count(x => IsCancelledRow(x) && GetCancelGroup(x.CancelBy) == "DRIVER");
+    private int DriverCancelledFoundCount => FilteredRows.Count(x => IsCancelledRow(x) && GetCancelGroup(x.CancelBy) == "DRIVER" && HasVehicleNo(x));
+
+    private int CustomerCancelledCount => FilteredRows.Count(x => IsCancelledRow(x) && GetCancelGroup(x.CancelBy) == "CUSTOMER");
+    private int CustomerCancelledFoundCount => FilteredRows.Count(x => IsCancelledRow(x) && GetCancelGroup(x.CancelBy) == "CUSTOMER" && HasVehicleNo(x));
+
+    private int AdminCancelledCount => FilteredRows.Count(x => IsCancelledRow(x) && GetCancelGroup(x.CancelBy) == "ADMIN");
+    private int AdminCancelledFoundCount => FilteredRows.Count(x => IsCancelledRow(x) && GetCancelGroup(x.CancelBy) == "ADMIN" && HasVehicleNo(x));
+
+    private int SystemCancelledCount => FilteredRows.Count(x => IsCancelledRow(x) && GetCancelGroup(x.CancelBy) == "SYSTEM");
+    private int SystemCancelledFoundCount => FilteredRows.Count(x => IsCancelledRow(x) && GetCancelGroup(x.CancelBy) == "SYSTEM" && HasVehicleNo(x));
+
+    // Thống kê chi tiết Tổng thanh toán: Tiền mặt (cash) / Tiền ví (ngoài cash) trên các cuốc hợp lệ (không hủy)
+    private decimal TotalValidPayAmount => FilteredRows.Where(x => !IsCancelledRow(x)).Sum(x => x.TotalPay);
+    private decimal CashPayAmount => FilteredRows.Where(x => !IsCancelledRow(x) && IsCashPayment(x.PaymentMethod)).Sum(x => x.TotalPay);
+    private decimal WalletPayAmount => FilteredRows.Where(x => !IsCancelledRow(x) && !IsCashPayment(x.PaymentMethod)).Sum(x => x.TotalPay);
+
+    private double SelectedTotalDays => (_endDate - _startDate).TotalDays;
+
+    private bool IsValidRange =>
+        string.IsNullOrWhiteSpace(_parseError) &&
+        _endDate > _startDate &&
+        SelectedTotalDays <= GsmService.MaxAllowedDays + 0.001;
+
+    private string RangeValidationError
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(_parseError))
+                return _parseError;
+            if (_endDate <= _startDate)
+                return "Đặt cuốc kết thúc phải lớn hơn Đặt cuốc bắt đầu.";
+            if (SelectedTotalDays > GsmService.MaxAllowedDays + 0.001)
+                return $"Khoảng thời gian lấy cuốc tối đa không quá {GsmService.MaxAllowedDays} ngày (đang chọn: {SelectedTotalDays:N1} ngày).";
+            return string.Empty;
+        }
+    }
+
+    private IReadOnlyList<XanhSmTripRow> FilteredRows
+    {
+        get
+        {
+            IEnumerable<XanhSmTripRow> query = _rows;
+
+            // Filter cột Số tài: Tìm thấy / Không tìm thấy
+            if (_gridVehicleFilter == "found")
+                query = query.Where(HasVehicleNo);
+            else if (_gridVehicleFilter == "missing")
+                query = query.Where(x => !HasVehicleNo(x));
+
+            // Filter cột Trạng thái trên GridView: Hoàn thành / Đã hủy
+            if (_gridStatusFilter == "completed")
+                query = query.Where(IsCompletedRow);
+            else if (_gridStatusFilter == "cancelled")
+                query = query.Where(IsCancelledRow);
+
+            if (!string.IsNullOrWhiteSpace(_keyword))
+            {
+                var kw = _keyword.Trim();
+                query = query.Where(x => MatchesGridKeyword(x, kw));
+            }
+
+            return query.ToList();
+        }
+    }
+
+    private int EffectivePageSize => _pageSize <= 0 ? Math.Max(1, FilteredRows.Count) : _pageSize;
+    private int TotalPages => _pageSize <= 0 ? 1 : Math.Max(1, (int)Math.Ceiling(FilteredRows.Count / (double)_pageSize));
+    private int PageStartRow => FilteredRows.Count == 0 ? 0 : (_pageSize <= 0 ? 1 : ((_page - 1) * _pageSize) + 1);
+    private int PageEndRow => FilteredRows.Count == 0 ? 0 : (_pageSize <= 0 ? FilteredRows.Count : Math.Min(FilteredRows.Count, _page * _pageSize));
+
+    private IReadOnlyList<XanhSmTripRow> PagedRows =>
+        _pageSize <= 0
+            ? FilteredRows
+            : FilteredRows.Skip((_page - 1) * _pageSize).Take(_pageSize).ToList();
+
+    /// <summary>
+    /// Tạo danh sách số trang dạng 1 ... 4 5 [6] 7 8 ... N sao cho trang hiện tại (_page / Index) luôn nằm ở vị trí chính giữa.
+    /// Giá trị -1 biểu diễn dấu "…".
+    /// </summary>
+    private IReadOnlyList<int> CenteredPageTokens
+    {
+        get
+        {
+            var total = TotalPages;
+            var current = Math.Clamp(_page, 1, total);
+            var tokens = new List<int>(11);
+
+            if (total <= 7)
+            {
+                for (var p = 1; p <= total; p++)
+                    tokens.Add(p);
+                return tokens;
+            }
+
+            tokens.Add(1);
+
+            var winStart = Math.Max(2, current - 2);
+            var winEnd = Math.Min(total - 1, current + 2);
+
+            if (winStart > 2)
+                tokens.Add(-1);
+
+            for (var p = winStart; p <= winEnd; p++)
+                tokens.Add(p);
+
+            if (winEnd < total - 1)
+                tokens.Add(-1);
+
+            tokens.Add(total);
+            return tokens;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _startDate = VietnamClock.Now.Date.AddDays(-1).AddHours(5);
+        _endDate = VietnamClock.Now.Date.AddHours(5);
+        _startText = _startDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+        _endText = _endDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+
+        Gsm.AuthChanged += OnGsmAuthChanged;
+        Gsm.ProgressChanged += OnGsmProgressChanged;
+
+        _loadingLocal = true;
+        try
+        {
+            await Gsm.LoadAccountsAsync();
+            _gpsUpdatedToday = await Gsm.IsGpsOnlineUpdatedTodayAsync();
+            _exportCurrentCount = await Gsm.GetExportCurrentCountAsync();
+            _archiveTotalCount = await Gsm.GetArchiveCountAsync();
+
+            if (_exportCurrentCount > 0)
+            {
+                _rows = await Gsm.GetExportCurrentTripRowsAsync();
+            }
+            else
+            {
+                _rows = await Gsm.GetLocalXanhSmTripsAsync("all", autoSyncTodayGpsIfMissing: !_gpsUpdatedToday);
+            }
+
+            _gpsUpdatedToday = await Gsm.IsGpsOnlineUpdatedTodayAsync();
+        }
+        finally
+        {
+            _loadingLocal = false;
+            _liveProgress = null;
+        }
+    }
+
+    private async Task SwitchTabAsync(string tabKey)
+    {
+        if (_busy || _activeTab == tabKey)
+            return;
+
+        _activeTab = tabKey;
+        _message = _error = null;
+        _page = 1;
+        _gridVehicleFilter = "all";
+        _gridStatusFilter = "all";
+        _loadingLocal = true;
+        try
+        {
+            _exportCurrentCount = await Gsm.GetExportCurrentCountAsync();
+            _archiveTotalCount = await Gsm.GetArchiveCountAsync();
+
+            if (IsArchiveTab)
+            {
+                _rows = await Gsm.GetArchiveTripRowsAsync();
+            }
+            else
+            {
+                _rows = _exportCurrentCount > 0
+                    ? await Gsm.GetExportCurrentTripRowsAsync()
+                    : await Gsm.GetLocalXanhSmTripsAsync("all", autoSyncTodayGpsIfMissing: false);
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loadingLocal = false;
+            _liveProgress = null;
+        }
+    }
+
+    private async Task LoadAllArchiveRowsAsync()
+    {
+        if (_busy || !IsArchiveTab)
+            return;
+
+        _message = _error = null;
+        _searching = true;
+        _page = 1;
+        try
+        {
+            _archiveTotalCount = await Gsm.GetArchiveCountAsync();
+            _rows = await Gsm.GetArchiveTripRowsAsync();
+            _gridVehicleFilter = "all";
+            _gridStatusFilter = "all";
+            _message = $"Đang hiển thị toàn bộ {_rows.Count:N0} cuốc xe lưu trong Kho lưu trữ.";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _searching = false;
+            _liveProgress = null;
+        }
+    }
+
+    private async Task ExecuteCommitToArchiveAsync()
+    {
+        if (_busy)
+            return;
+
+        _message = _error = null;
+        _committingArchive = true;
+        try
+        {
+            var res = await Gsm.CommitCurrentToArchiveAsync();
+            _archiveTotalCount = res.TotalArchiveCount;
+            _message =
+                $"✅ Chốt & Lưu Kho thành công {res.TotalProcessed:N0} cuốc từ Current vào Kho lưu trữ " +
+                $"(Insert mới: {res.InsertedCount:N0} · Cập nhật trùng ID cuốc: {res.UpdatedCount:N0} · " +
+                $"Tổng Kho lưu trữ: {res.TotalArchiveCount:N0} cuốc · CreatedAt: {res.SavedAt:dd/MM/yyyy HH:mm:ss}).";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _committingArchive = false;
+            _liveProgress = null;
+        }
+    }
+
+    private void OnStartTextInput() => ValidateFilterInputs(normalizeDisplayText: false);
+    private void OnEndTextInput() => ValidateFilterInputs(normalizeDisplayText: false);
+    private void NormalizeStartTextOnBlur() => ValidateFilterInputs(normalizeDisplayText: true);
+    private void NormalizeEndTextOnBlur() => ValidateFilterInputs(normalizeDisplayText: true);
+
+    private bool ValidateFilterInputs(bool normalizeDisplayText)
+    {
+        if (!GsmService.TryParseOrderDateTime(_startText, out var parsedStart))
+        {
+            _parseError = "Đặt cuốc bắt đầu không đúng định dạng dd/MM/yyyy HH:mm:ss.";
+            return false;
+        }
+
+        if (!GsmService.TryParseOrderDateTime(_endText, out var parsedEnd))
+        {
+            _parseError = "Đặt cuốc kết thúc không đúng định dạng dd/MM/yyyy HH:mm:ss.";
+            return false;
+        }
+
+        _startDate = parsedStart;
+        _endDate = parsedEnd;
+        _parseError = null;
+
+        if (normalizeDisplayText)
+        {
+            _startText = _startDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+            _endText = _endDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+        }
+
+        return IsValidRange;
+    }
+
+    private void ClearOrderIdQuery() => _orderIdQuery = string.Empty;
+
+    private async Task ExecuteSearchAsync()
+    {
+        if (_busy)
+            return;
+
+        if (!HasOrderIdQuery && !ValidateFilterInputs(normalizeDisplayText: true))
+            return;
+
+        _message = _error = null;
+        _searching = true;
+        _page = 1;
+        try
+        {
+            var normalizedStatus = GsmService.NormalizeStatusFilterKey(_statusFilter);
+            var filterLabel = normalizedStatus switch
+            {
+                "completed" => "Cuốc hoàn thành",
+                "cancelled" => "Cuốc Hủy",
+                _ => "Lấy toàn bộ"
+            };
+
+            if (IsArchiveTab)
+            {
+                _archiveTotalCount = await Gsm.GetArchiveCountAsync();
+                if (_archiveTotalCount == 0)
+                {
+                    _rows = [];
+                    _message = "Kho lưu trữ hiện chưa có dữ liệu. Hãy chuyển sang Tab Current và bấm 'Chốt & Lưu Kho'.";
+                    return;
+                }
+
+                _rows = await Gsm.SearchArchiveTripsAsync(_startDate, _endDate, normalizedStatus, _orderIdQuery, filterByDateRange: true);
+                _gridVehicleFilter = "all";
+                _gridStatusFilter = "all";
+
+                _message = HasOrderIdQuery
+                    ? $"Đã Search từ Kho lưu trữ theo Mã chuyến đi '{_orderIdQuery.Trim()}': tìm thấy {_rows.Count:N0} / {_archiveTotalCount:N0} cuốc."
+                    : $"Đã Search từ Kho lưu trữ: {_rows.Count:N0} / {_archiveTotalCount:N0} cuốc ({filterLabel}) trong khoảng {_startText} → {_endText}.";
+                return;
+            }
+
+            _exportCurrentCount = await Gsm.GetExportCurrentCountAsync();
+            if (_exportCurrentCount == 0)
+            {
+                _rows = [];
+                _message = "Local Data Current chưa có dữ liệu. Vui lòng bấm 'Đồng bộ (GSM)' trước để tải dữ liệu về Local.";
+                return;
+            }
+
+            _rows = await Gsm.SearchLocalSyncedTripsAsync(_startDate, _endDate, normalizedStatus, _orderIdQuery);
+            _gridVehicleFilter = "all";
+            _gridStatusFilter = "all";
+
+            if (HasOrderIdQuery)
+            {
+                _message = $"Đã Search từ Local Data Current theo Mã chuyến đi '{_orderIdQuery.Trim()}': tìm thấy {_rows.Count:N0} cuốc (tổng kho Local: {_exportCurrentCount:N0} dòng).";
+            }
+            else
+            {
+                _message =
+                    $"Đã Search từ Local Data Current: {_rows.Count:N0} / {_exportCurrentCount:N0} cuốc ({filterLabel}) " +
+                    $"trong khoảng {_startText} → {_endText}.";
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _searching = false;
+            _liveProgress = null;
+        }
+    }
+
+    private async Task ExecuteSyncGsmAsync()
+    {
+        if (_busy)
+            return;
+
+        _message = _error = null;
+        _exportingZip = true;
+        _page = 1;
+        try
+        {
+            // Trường hợp 1: Textbox Mã chuyến đi CÓ MÃ -> gửi GET /order-statistic/v1/public/admin/order-detail/cancelled-driver/{orderId}
+            if (HasOrderIdQuery)
+            {
+                var cleanId = _orderIdQuery.Trim();
+                var singleRes = await Gsm.SyncOrderByIdToDataCurrentAsync(cleanId);
+                _exportCurrentCount = singleRes.TotalCurrentCount;
+                _archiveTotalCount = await Gsm.GetArchiveCountAsync();
+                _gpsUpdatedToday = await Gsm.IsGpsOnlineUpdatedTodayAsync();
+                _gridVehicleFilter = "all";
+                _gridStatusFilter = "all";
+
+                if (singleRes.Found && singleRes.TripRow is not null)
+                {
+                    _rows = [singleRes.TripRow];
+                    _message = singleRes.Message;
+                }
+                else
+                {
+                    _rows = await Gsm.SearchLocalSyncedTripsAsync(_startDate, _endDate, _statusFilter, cleanId);
+                    if (_rows.Count > 0)
+                        _message = $"{singleRes.Message} Đang hiển thị {_rows.Count:N0} dòng khớp trong Local Data Current.";
+                    else
+                        _error = singleRes.Message;
+                }
+
+                return;
+            }
+
+            // Trường hợp 2: Textbox Mã chuyến đi TRỐNG -> Đồng bộ theo Thời gian bắt đầu - kết thúc & Trạng thái
+            if (!ValidateFilterInputs(normalizeDisplayText: true))
+                return;
+
+            var normalizedStatus = GsmService.NormalizeStatusFilterKey(_statusFilter);
+            var fromTs = GsmService.ConvertOrderDateTimeToUnixSeconds(_startDate);
+            var toTs = GsmService.ConvertOrderDateTimeToUnixSeconds(_endDate);
+            var mappedStatuses = GsmService.ConvertStatusFilterToOrderStatuses(normalizedStatus);
+            var statusesLabel = mappedStatuses is { Length: > 0 }
+                ? $"order_statuses=[{string.Join(", ", mappedStatuses)}]"
+                : "Toàn bộ (đã loại bỏ order_statuses)";
+
+            var res = await Gsm.ExportZipToDataCurrentAsync(_startDate, _endDate, normalizedStatus);
+            _rows = await Gsm.GetExportCurrentTripRowsAsync();
+            _exportCurrentCount = _rows.Count;
+            _archiveTotalCount = await Gsm.GetArchiveCountAsync();
+            _gridVehicleFilter = "all";
+            _gridStatusFilter = "all";
+            _gpsUpdatedToday = await Gsm.IsGpsOnlineUpdatedTodayAsync();
+
+            _message =
+                $"✅ Đồng bộ (GSM) hoàn tất (Job #{res.ExportJobId} · {statusesLabel} · from_date={fromTs} · to_date={toTs}): " +
+                $"Đã tự động cập nhật Số hiệu ({res.MappedVehicleCount:N0}/{res.RowCount:N0} xe) và lưu toàn bộ {res.RowCount:N0} dòng về cả Table Current & Kho lưu trữ (tổng Kho: {_archiveTotalCount:N0} dòng).";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _exportingZip = false;
+            _liveProgress = null;
+        }
+    }
+
+    private async Task ExecutePushGoogleSheetAsync()
+    {
+        if (_busy)
+            return;
+
+        _message = _error = null;
+
+        var targetFilteredTrips = FilteredRows;
+        if (targetFilteredTrips.Count <= 0)
+        {
+            _error = _rows.Count > 0
+                ? "Không có dòng nào khớp bộ lọc hiện tại để Push lên Google Sheet."
+                : "Chưa có dữ liệu. Vui lòng bấm 'Đồng bộ (GSM)' trước khi Push vào Google Sheet.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_targetSpreadsheetId))
+        {
+            _error = "Vui lòng dán Google Spreadsheet ID (hoặc Link Google Sheet) muốn Push.";
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_targetSheetName))
+        {
+            _error = "Vui lòng nhập tên trang tính (Sheet Name) muốn Push.";
+            return;
+        }
+
+        _pushingSheet = true;
+        _liveProgress = $"Đang kiểm tra Sheet '{_targetSheetName.Trim()}', xóa dữ liệu cũ từ A2 và đẩy toàn bộ {targetFilteredTrips.Count:N0} dòng đang được filter (vùng A2:BB)...";
+        try
+        {
+            var rows54 = await Gsm.GetFilteredRowsForGoogleSheetAsync(targetFilteredTrips);
+            if (rows54.Count == 0)
+            {
+                _error = "Không có dữ liệu hợp lệ để Push lên Google Sheet.";
+                return;
+            }
+
+            var pushed = await GgsChecker.PushXanhSmExportSheetAsync(
+                rows54,
+                _targetSpreadsheetId,
+                _targetSheetName,
+                GsmService.ExportHeadersAtoBB);
+
+            var filterNote = targetFilteredTrips.Count < _rows.Count
+                ? $"đang được filter ({pushed.Count:N0} / {_rows.Count:N0} dòng)"
+                : $"{pushed.Count:N0} dòng";
+
+            _message =
+                $"✅ Đã xóa toàn bộ dữ liệu cũ và Push thành công dữ liệu {filterNote} lên Google Sheet " +
+                $"'{_targetSheetName.Trim()}' (vùng A{pushed.StartRow}:BB{pushed.EndRow}, cột BB là Số tài).";
+        }
+        catch (Exception ex)
+        {
+            _error = $"Push GoogleSheet thất bại: {ex.Message}";
+        }
+        finally
+        {
+            _pushingSheet = false;
+            _liveProgress = null;
+        }
+    }
+
+    private void OpenTripDetail(XanhSmTripRow row) => _selectedTrip = row;
+    private void CloseTripDetail() => _selectedTrip = null;
+
+    private int SelectedTripIndex
+    {
+        get
+        {
+            if (_selectedTrip is null) return -1;
+            var list = FilteredRows;
+            for (var i = 0; i < list.Count; i++)
+            {
+                if (ReferenceEquals(list[i], _selectedTrip) ||
+                    (!string.IsNullOrWhiteSpace(_selectedTrip.OrderId) &&
+                     string.Equals(list[i].OrderId, _selectedTrip.OrderId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    return i;
+                }
+            }
+            return -1;
+        }
+    }
+
+    private bool CanSelectPrevTrip => SelectedTripIndex > 0;
+    private bool CanSelectNextTrip => SelectedTripIndex >= 0 && SelectedTripIndex < FilteredRows.Count - 1;
+
+    private void SelectPrevTrip()
+    {
+        var idx = SelectedTripIndex;
+        if (idx > 0)
+            _selectedTrip = FilteredRows[idx - 1];
+    }
+
+    private void SelectNextTrip()
+    {
+        var idx = SelectedTripIndex;
+        if (idx >= 0 && idx < FilteredRows.Count - 1)
+            _selectedTrip = FilteredRows[idx + 1];
+    }
+
+    private static string FormatCancelByLabel(string? cancelBy)
+    {
+        if (string.IsNullOrWhiteSpace(cancelBy))
+            return "-";
+
+        return cancelBy.Trim().ToUpperInvariant() switch
+        {
+            "DRIVER" => "Tài xế (DRIVER)",
+            "CUSTOMER" => "Khách hàng (CUSTOMER)",
+            "ADMIN" => "Admin (ADMIN)",
+            "SYSTEM" => "Hệ thống (SYSTEM)",
+            _ => cancelBy.Trim()
+        };
+    }
+
+    private static string DisplayOrDash(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? "-" : value.Trim();
+
+    private void OpenEditTripDialog(XanhSmTripRow row)
+    {
+        var recId = row.IsArchiveRecord ? row.ArchiveRecordId : row.ExportRecordId;
+        _editingModel = new XanhSmTripEditModel
+        {
+            RecordId = recId,
+            IsArchive = row.IsArchiveRecord || IsArchiveTab,
+            OrderId = row.OrderId,
+            VehicleNo = string.IsNullOrWhiteSpace(row.VehicleNo) ? "-" : row.VehicleNo,
+            LicensePlate = row.LicensePlate,
+            Status = string.IsNullOrWhiteSpace(row.Status) ? "COMPLETED" : row.Status.Trim().ToUpperInvariant(),
+            Distance = row.Distance,
+            TotalFee = row.TotalFee,
+            TotalPay = row.TotalPay,
+            TollFee = row.TollFee,
+            DiscountAmount = row.DiscountAmount,
+            Tip = row.Tip,
+            SurchargeFee = row.SurchargeFee,
+            PaymentMethod = row.PaymentMethod,
+            DriverName = row.DriverName,
+            DriverPhone = row.DriverPhone,
+            SapProfileId = row.SapProfileId,
+            CustomerPhone = row.CustomerPhone,
+            PickUpAddress = row.PickUpAddress,
+            DropOffAddress = row.DropOffAddress,
+            CreateTime = row.CreateTime,
+            CompletedTime = row.CompletedTime,
+            CancelBy = row.CancelBy,
+            CancelReason = row.CancelReason
+        };
+    }
+
+    private void CloseEditTripDialog()
+    {
+        if (!_savingRowEdit)
+            _editingModel = null;
+    }
+
+    private async Task SaveTripEditAsync()
+    {
+        if (_editingModel is null || _savingRowEdit)
+            return;
+
+        _message = _error = null;
+        _savingRowEdit = true;
+        try
+        {
+            await Gsm.UpdateTripRecordAsync(_editingModel);
+
+            // Cập nhật ngay bản ghi trong danh sách hiển thị hiện tại mà không làm mất trang đang xem
+            var target = _rows.FirstOrDefault(x =>
+                (_editingModel.IsArchive && x.ArchiveRecordId == _editingModel.RecordId && _editingModel.RecordId > 0) ||
+                (!_editingModel.IsArchive && x.ExportRecordId == _editingModel.RecordId && _editingModel.RecordId > 0) ||
+                (!string.IsNullOrWhiteSpace(_editingModel.OrderId) &&
+                 string.Equals(x.OrderId, _editingModel.OrderId, StringComparison.OrdinalIgnoreCase)));
+
+            if (target is not null)
+            {
+                var formattedPlate = GsmService.FormatLicensePlate(_editingModel.LicensePlate);
+                var cleanVeh = string.IsNullOrWhiteSpace(_editingModel.VehicleNo) || _editingModel.VehicleNo.Trim() == "-"
+                    ? string.Empty
+                    : _editingModel.VehicleNo.Trim().ToUpperInvariant();
+
+                target.VehicleNo = cleanVeh;
+                target.LicensePlate = string.IsNullOrWhiteSpace(formattedPlate) ? (_editingModel.LicensePlate?.Trim() ?? string.Empty) : formattedPlate;
+                target.Status = _editingModel.Status.Trim().ToUpperInvariant();
+                target.IsCancelled = string.Equals(target.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase);
+                target.Distance = _editingModel.Distance;
+                target.TotalFee = _editingModel.TotalFee;
+                target.TotalPay = _editingModel.TotalPay;
+                target.TollFee = _editingModel.TollFee;
+                target.DiscountAmount = _editingModel.DiscountAmount;
+                target.Tip = _editingModel.Tip;
+                target.SurchargeFee = _editingModel.SurchargeFee;
+                target.PaymentMethod = _editingModel.PaymentMethod?.Trim() ?? string.Empty;
+                target.DriverName = _editingModel.DriverName?.Trim() ?? string.Empty;
+                target.DriverPhone = GsmService.NormalizePhone(_editingModel.DriverPhone);
+                target.SapProfileId = _editingModel.SapProfileId?.Trim() ?? string.Empty;
+                target.CustomerPhone = GsmService.NormalizePhone(_editingModel.CustomerPhone);
+                target.PickUpAddress = _editingModel.PickUpAddress?.Trim() ?? string.Empty;
+                target.DropOffAddress = _editingModel.DropOffAddress?.Trim() ?? string.Empty;
+                target.CreateTime = _editingModel.CreateTime?.Trim() ?? string.Empty;
+                target.CompletedTime = _editingModel.CompletedTime?.Trim() ?? string.Empty;
+                target.CancelBy = _editingModel.CancelBy?.Trim() ?? string.Empty;
+                target.CancelReason = _editingModel.CancelReason?.Trim() ?? string.Empty;
+                if (_editingModel.IsArchive)
+                    target.SavedCreatedAt = VietnamClock.Now;
+            }
+
+            _message = $"✅ Đã cập nhật cuốc xe '{_editingModel.OrderId}' trong {(_editingModel.IsArchive ? "Kho lưu trữ" : "Current")}.";
+            _editingModel = null;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Lỗi khi lưu chỉnh sửa: {ex.Message}";
+        }
+        finally
+        {
+            _savingRowEdit = false;
+        }
+    }
+
+    private void ConfirmDeleteTrip(XanhSmTripRow row) => _deletingTrip = row;
+    private void CancelDeleteTrip()
+    {
+        if (!_deletingRowBusy)
+            _deletingTrip = null;
+    }
+
+    private async Task ExecuteDeleteTripAsync()
+    {
+        if (_deletingTrip is null || _deletingRowBusy)
+            return;
+
+        _message = _error = null;
+        _deletingRowBusy = true;
+        try
+        {
+            var isArch = _deletingTrip.IsArchiveRecord || IsArchiveTab;
+            var recId = isArch ? _deletingTrip.ArchiveRecordId : _deletingTrip.ExportRecordId;
+            var orderId = _deletingTrip.OrderId;
+
+            var ok = await Gsm.DeleteTripRecordAsync(recId, orderId, isArch);
+            if (ok)
+            {
+                _rows.Remove(_deletingTrip);
+                _exportCurrentCount = await Gsm.GetExportCurrentCountAsync();
+                _archiveTotalCount = await Gsm.GetArchiveCountAsync();
+                if (_page > TotalPages)
+                    _page = TotalPages;
+
+                _message = $"🗑️ Đã xóa cuốc xe '{orderId}' khỏi {(isArch ? "Kho lưu trữ" : "Current")}.";
+            }
+            else
+            {
+                _error = $"Không tìm thấy bản ghi '{orderId}' để xóa.";
+            }
+
+            _deletingTrip = null;
+        }
+        catch (Exception ex)
+        {
+            _error = $"Xóa cuốc xe thất bại: {ex.Message}";
+        }
+        finally
+        {
+            _deletingRowBusy = false;
+        }
+    }
+
+    private void ResetToFirstPage() => _page = 1;
+    private void GoToPage(int targetPage) => _page = Math.Clamp(targetPage, 1, TotalPages);
+
+    private void ClearAllGridFilters()
+    {
+        _keyword = string.Empty;
+        _gridVehicleFilter = "all";
+        _gridStatusFilter = "all";
+        _page = 1;
+    }
+
+    private void PrevPage() { if (_page > 1) _page--; }
+    private void NextPage() { if (_page < TotalPages) _page++; }
+
+    /// <summary>
+    /// Filter tìm kiếm đa trường: ID (OrderId), Biển số, Điểm đi, Điểm đến, SĐT khách, SĐT tài xế, SAP ID (+ Số tài, Tên lái xe).
+    /// </summary>
+    private static bool MatchesGridKeyword(XanhSmTripRow x, string kw)
+    {
+        if (x.OrderId.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            x.LicensePlate.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            x.PickUpAddress.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            x.DropOffAddress.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            x.CustomerPhone.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            x.DriverPhone.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            x.SapProfileId.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            x.VehicleNo.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            x.DriverName.Contains(kw, StringComparison.OrdinalIgnoreCase) ||
+            x.PaymentMethod.Contains(kw, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        // Hỗ trợ tìm Biển số viết liền không dấu gạch/chấm (VD: 83G00039 khớp 83G-000.39)
+        var compactKw = kw.Replace("-", "").Replace(".", "").Replace(" ", "");
+        if (compactKw.Length >= 4 && !string.IsNullOrWhiteSpace(x.LicensePlate))
+        {
+            var compactPlate = x.LicensePlate.Replace("-", "").Replace(".", "").Replace(" ", "");
+            if (compactPlate.Contains(compactKw, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        // Hỗ trợ tìm SĐT gõ đầu 09... khớp với chuẩn quốc tế 849... của GSM
+        if (compactKw.StartsWith('0') && compactKw.Length >= 4)
+        {
+            var intlKw = "84" + compactKw[1..];
+            if (x.CustomerPhone.Contains(intlKw, StringComparison.OrdinalIgnoreCase) ||
+                x.DriverPhone.Contains(intlKw, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasVehicleNo(XanhSmTripRow row) =>
+        !string.IsNullOrWhiteSpace(row.VehicleNo) && row.VehicleNo.Trim() != "-";
+
+    private static bool IsCancelledRow(XanhSmTripRow row) =>
+        row.IsCancelled || string.Equals(row.Status?.Trim(), "CANCELLED", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsCompletedRow(XanhSmTripRow row) =>
+        !IsCancelledRow(row) && string.Equals(row.Status?.Trim(), "COMPLETED", StringComparison.OrdinalIgnoreCase);
+
+    private static string GetCancelGroup(string? cancelBy)
+    {
+        if (IsDriverCancel(cancelBy)) return "DRIVER";
+        if (IsCustomerCancel(cancelBy)) return "CUSTOMER";
+        if (IsAdminCancel(cancelBy)) return "ADMIN";
+        return "SYSTEM";
+    }
+
+    private static bool IsDriverCancel(string? cancelBy)
+    {
+        if (string.IsNullOrWhiteSpace(cancelBy)) return false;
+        var norm = cancelBy.Trim().ToUpperInvariant();
+        return norm is "DRIVER" || norm.Contains("DRIVER") || norm.Contains("TÀI XẾ") || norm.Contains("TAI XE") || norm.Contains("LÁI XE");
+    }
+
+    private static bool IsCustomerCancel(string? cancelBy)
+    {
+        if (string.IsNullOrWhiteSpace(cancelBy)) return false;
+        var norm = cancelBy.Trim().ToUpperInvariant();
+        return norm is "CUSTOMER" or "USER" or "PASSENGER" || norm.Contains("CUSTOMER") || norm.Contains("KHÁCH");
+    }
+
+    private static bool IsAdminCancel(string? cancelBy)
+    {
+        if (string.IsNullOrWhiteSpace(cancelBy)) return false;
+        var norm = cancelBy.Trim().ToUpperInvariant();
+        return norm is "ADMIN" or "STAFF" or "OPERATOR" or "CSKH" or "DISPATCHER" || norm.Contains("ADMIN");
+    }
+
+    private static bool IsCashPayment(string? paymentMethod)
+    {
+        if (string.IsNullOrWhiteSpace(paymentMethod)) return false;
+        var norm = paymentMethod.Trim().ToLowerInvariant();
+        return norm is "cash" or "tiền mặt" or "tien mat";
+    }
+
+    private static string BuildGoogleSheetViewUrl(string? rawIdOrUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawIdOrUrl))
+            return string.Empty;
+
+        var trimmed = rawIdOrUrl.Trim();
+        if (trimmed.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
+            trimmed.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+        {
+            return trimmed;
+        }
+
+        var match = System.Text.RegularExpressions.Regex.Match(trimmed, @"/spreadsheets/d/([a-zA-Z0-9-_]+)");
+        var id = match.Success ? match.Groups[1].Value : trimmed;
+        return string.IsNullOrWhiteSpace(id) ? string.Empty : $"https://docs.google.com/spreadsheets/d/{id}/edit";
+    }
+
+    private static string GetTripStatusCss(XanhSmTripRow row)
+    {
+        if (row.IsCancelled || string.Equals(row.Status, "CANCELLED", StringComparison.OrdinalIgnoreCase))
+            return "cancelled";
+        if (string.Equals(row.Status, "COMPLETED", StringComparison.OrdinalIgnoreCase))
+            return "completed";
+        return "processing";
+    }
+
+    private static string FormatStatusLabel(string status) =>
+        status?.Trim().ToUpperInvariant() switch
+        {
+            "COMPLETED" => "Hoàn thành",
+            "CANCELLED" => "Đã hủy",
+            "IN PROCESS" => "Đang chạy",
+            "SCHEDULING" => "Hẹn lịch",
+            _ => string.IsNullOrWhiteSpace(status) ? "-" : status
+        };
+
+    private void OnGsmAuthChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnGsmProgressChanged(string msg) => _ = InvokeAsync(() =>
+    {
+        _liveProgress = msg;
+        StateHasChanged();
+    });
+
+    public void Dispose()
+    {
+        Gsm.AuthChanged -= OnGsmAuthChanged;
+        Gsm.ProgressChanged -= OnGsmProgressChanged;
+    }
+}

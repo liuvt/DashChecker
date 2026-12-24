@@ -139,42 +139,40 @@
                         }
                     </div>
 
-                    <!-- 3. Nhóm tài khoản CheckerGSM (Xanh SM Admin) -->
+                    <!-- 3. Nhóm tài khoản XANH SM -->
                     <div class="sidebar-provider-group">
                         <div class="sidebar-provider-label">
-                            <span>GSM • XANH SM ADMIN</span>
-                            <small>@(Gsm.IsConnected ? "Connected" : "Config Ready")</small>
+                            <span>TÀI KHOẢN XANH SM</span>
+                            <small>@Gsm.ConnectedCount/@Gsm.Accounts.Count</small>
                         </div>
 
-                        @if (Gsm.IsConnected)
+                        @if (Gsm.ConnectedCount > 0)
                         {
-                            <button type="button"
-                                    class="sidebar-connected-card ali-card"
-                                    @onclick='() => Navigation.NavigateTo("/app-management/gsm-orders")'
-                                    title="Đã kết nối CheckerGSM tại mục Liên kết — Bấm để mở GSM - Đơn hoàn thành">
-                                <span class="account-area-code ali-code" style="background:#059669">GSM</span>
-                                <div class="sidebar-connected-meta">
-                                    <strong>@Gsm.ConnectedEmail</strong>
-                                    <small>admin-api.vn.gsm-api.net</small>
-                                </div>
-                                <div class="sidebar-connected-right">
-                                    <span class="status-dot pulse online-dot"></span>
-                                    <span class="active-area-tag ali-tag">Đã liên kết</span>
-                                </div>
-                            </button>
+                            <div class="sidebar-connected-list">
+                                @foreach (var gsmAcc in Gsm.Accounts.Where(x => x.IsConnected && !string.IsNullOrWhiteSpace(x.AccessToken)))
+                                {
+                                    <button type="button"
+                                            class="sidebar-connected-card ali-card"
+                                            @onclick='() => Navigation.NavigateTo("/app-management/xanh-sm")'
+                                            title="Đã kết nối tài khoản XANH SM — Bấm để mở XANH SM (GSM) · Cuốc xe">
+                                        <span class="account-area-code ali-code" style="background:#059669">GSM</span>
+                                        <div class="sidebar-connected-meta">
+                                            <strong>@gsmAcc.Email</strong>
+                                            <small>admin-api.vn.gsm-api.net</small>
+                                        </div>
+                                        <div class="sidebar-connected-right">
+                                            <span class="status-dot pulse online-dot"></span>
+                                            <span class="active-area-tag ali-tag">Đã kết nối</span>
+                                        </div>
+                                    </button>
+                                }
+                            </div>
                         }
                         else
                         {
-                            <button type="button"
-                                    class="sidebar-connected-card"
-                                    @onclick='() => Navigation.NavigateTo("/link-management")'
-                                    title="Bấm để xác thực OTP hoặc dán Bearer Token cho CheckerGSM">
-                                <span class="account-area-code" style="background:#334155">GSM</span>
-                                <div class="sidebar-connected-meta">
-                                    <strong>@Gsm.ConnectedEmail</strong>
-                                    <small>Chưa xác thực Bearer Token</small>
-                                </div>
-                            </button>
+                            <div class="sidebar-empty-connect">
+                                <span>Chưa có tài khoản XANH SM nào kết nối</span>
+                            </div>
                         }
                     </div>
 
@@ -259,6 +257,16 @@
                 }
             </NavLink>
 
+            <div class="nav-section-label">XANH SM (GSM)</div>
+            <NavLink href="/app-management/xanh-sm" class="side-nav-item">
+                <span class="nav-icon">🚕</span>
+                <span>Cuốc xe</span>
+            </NavLink>
+            <NavLink href="/app-management/gsm-transactions" class="side-nav-item">
+                <span class="nav-icon">💰</span>
+                <span>Tip</span>
+            </NavLink>
+
             <div class="nav-section-label">QUẢN LÝ ĐỐI SOÁT APP</div>
             <NavLink href="/app-management" Match="NavLinkMatch.All" class="side-nav-item app-nav-parent">
                 <span class="nav-icon">
@@ -280,18 +288,6 @@
             </NavLink>
             <NavLink href="/app-management/vnpay" class="side-nav-item app-nav-item">
                 <span class="nav-icon">💳</span><span>App VNPay</span>
-            </NavLink>
-            <NavLink href="/app-management/xanh-sm" class="side-nav-item app-nav-item">
-                <span class="nav-icon">🚕</span><span>App Xanh SM</span>
-            </NavLink>
-            <NavLink href="/app-management/gsm-orders" class="side-nav-item app-nav-item">
-                <span class="nav-icon">🟢</span><span>GSM - Đơn hoàn thành</span>
-            </NavLink>
-            <NavLink href="/app-management/gsm-cancel-orders" class="side-nav-item app-nav-item">
-                <span class="nav-icon">🚫</span><span>GSM - Đơn hủy</span>
-            </NavLink>
-            <NavLink href="/app-management/gsm-transactions" class="side-nav-item app-nav-item">
-                <span class="nav-icon">💰</span><span>GSM - Giao dịch Tip</span>
             </NavLink>
             <NavLink href="/app-management/contracts" class="side-nav-item app-nav-item">
                 <span class="nav-icon">📑</span><span>Hợp đồng</span>
@@ -338,7 +334,7 @@
     private IReadOnlyList<SkySoftLinkAccountView> _allAccounts = [];
     private IReadOnlyList<SkySoftLinkAccountView> _connectedAccounts = [];
 
-    private int TotalConnectedCount => _connectedAccounts.Count + (Ali.IsConnected ? 1 : 0) + (Gsm.IsConnected ? 1 : 0);
+    private int TotalConnectedCount => _connectedAccounts.Count + (Ali.IsConnected ? 1 : 0) + Gsm.ConnectedCount;
 
     private void ToggleConnectedAccounts() => _showConnectedAccounts = !_showConnectedAccounts;
 
@@ -347,6 +343,8 @@
         get
         {
             var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant();
+            if (path is "app-management/xanh-sm" or "app-management/gsm-transactions")
+                return "XANH SM (GSM)";
             if (path.StartsWith("app-management", StringComparison.OrdinalIgnoreCase))
                 return "Quản lý App";
             if (path is "shift-management" or "online-vehicles" or "online-app" or "link-management" or "ali-schedule")
@@ -360,6 +358,10 @@
         get
         {
             var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant();
+            if (path == "app-management/xanh-sm")
+                return "Cuốc xe";
+            if (path == "app-management/gsm-transactions")
+                return "Tip";
             if (path.StartsWith("app-management/", StringComparison.OrdinalIgnoreCase))
             {
                 var moduleKey = path.Split('/', StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
@@ -390,7 +392,7 @@
         Navigation.LocationChanged += OnLocationChanged;
 
         await Ali.LoadAuthenticationAsync();
-        await Gsm.LoadOrSeedConfigAsync();
+        await Gsm.LoadAccountsAsync();
         await RefreshConnectedAccountsAsync();
     }
 

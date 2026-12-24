@@ -56,6 +56,8 @@ public sealed class LocalDbContext(DbContextOptions<LocalDbContext> options)
     public DbSet<GsmOrderRecord> GsmOrders => Set<GsmOrderRecord>();
     public DbSet<GsmCancelOrderRecord> GsmCancelOrders => Set<GsmCancelOrderRecord>();
     public DbSet<GsmTransactionRecord> GsmTransactions => Set<GsmTransactionRecord>();
+    public DbSet<GsmExportCurrentRecord> GsmExportCurrents => Set<GsmExportCurrentRecord>();
+    public DbSet<GsmExportArchiveRecord> GsmExportArchives => Set<GsmExportArchiveRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -391,6 +393,46 @@ public sealed class LocalDbContext(DbContextOptions<LocalDbContext> options)
         gsmTx.HasIndex(x => x.OrderId);
         gsmTx.HasIndex(x => x.CreatedAt);
         gsmTx.Property(x => x.Amount).HasPrecision(18, 0);
+
+        var gsmExp = modelBuilder.Entity<GsmExportCurrentRecord>();
+        gsmExp.ToTable("GsmExportCurrents");
+        ConfigureGsmExportTable(gsmExp);
+
+        var gsmArch = modelBuilder.Entity<GsmExportArchiveRecord>();
+        gsmArch.ToTable("GsmExportArchives");
+        ConfigureGsmExportTable(gsmArch);
+    }
+
+    private static void ConfigureGsmExportTable<TEntity>(
+        Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity> entity)
+        where TEntity : GsmExportRecordBase
+    {
+        entity.HasKey(x => x.Id);
+        entity.HasIndex(x => x.OrderId);
+        entity.HasIndex(x => x.RowOrder);
+        entity.HasIndex(x => x.SoHieu);
+        entity.HasIndex(x => x.VehicleNo);
+        entity.HasIndex(x => x.Status);
+        entity.HasIndex(x => x.LicensePlate);
+        entity.HasIndex(x => x.SapProfileId);
+        entity.HasIndex(x => x.CreatedAt);
+
+        entity.Property(x => x.Distance).HasPrecision(18, 2);
+        entity.Property(x => x.PartnerDiscount).HasPrecision(18, 0);
+        entity.Property(x => x.CodValue).HasPrecision(18, 0);
+        entity.Property(x => x.BaseFee).HasPrecision(18, 0);
+        entity.Property(x => x.SurchargeFee).HasPrecision(18, 0);
+        entity.Property(x => x.Discount).HasPrecision(18, 0);
+        entity.Property(x => x.TipAmount).HasPrecision(18, 0);
+        entity.Property(x => x.ApplicableFee).HasPrecision(18, 0);
+        entity.Property(x => x.TotalDeliveryFee).HasPrecision(18, 0);
+        entity.Property(x => x.TotalItemAmount).HasPrecision(18, 0);
+        entity.Property(x => x.TotalPromoAmount).HasPrecision(18, 0);
+        entity.Property(x => x.SubtotalCartItems).HasPrecision(18, 0);
+        entity.Property(x => x.TotalOrderPaid).HasPrecision(18, 0);
+        entity.Property(x => x.TotalFee).HasPrecision(18, 0);
+        entity.Property(x => x.TotalPay).HasPrecision(18, 0);
+        entity.Property(x => x.TollFee).HasPrecision(18, 0);
     }
 
     private static void ConfigureOnlineVehicle<TEntity>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TEntity> row)

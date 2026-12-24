@@ -14,7 +14,7 @@
             <div class="ali-title-row" style="margin-bottom:0">
                 <span class="ali-badge" style="background:#059669;color:#fff">XANH SM • GSM SQLITE</span>
                 <span class="ali-cookie-pill @(Gsm.IsConnected ? "ok" : "warn")">
-                    @(Gsm.IsConnected ? $"Connected ({Gsm.ConnectedEmail})" : "Chưa có Bearer Token")
+                    @(Gsm.IsConnected ? $"Đã kết nối ({Gsm.ConnectedEmail})" : "Chưa kết nối tài khoản XANH SM")
                 </span>
                 <span class="ali-worker-pill @(IsValidRange ? "running" : "stopped")">
                     @RangeDaysText / @GsmService.MaxAllowedDays ngày
@@ -42,26 +42,22 @@
         </div>
     </div>
 
-    <!-- Khung Login / Config (Chỉ hiện khi chưa có kết nối trong Quản lý Liên kết) -->
+    <!-- Khung Login nhanh (Chỉ hiện khi chưa có kết nối trong Quản lý Liên kết) -->
     @if (!Gsm.IsConnected && _showConfigBox)
     {
         <div class="ali-box" style="margin-bottom:10px;padding:12px;border-color:#10b981">
-            <div class="ali-query-bar" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+            <div class="ali-query-bar" style="grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));">
                 <label class="ali-field">
-                    <span>Email Admin</span>
+                    <span>Email XANH SM</span>
                     <input @bind="_input.Email" placeholder="cskh.ntst@namthanggroup.vn" disabled="@_authBusy" />
                 </label>
                 <label class="ali-field">
-                    <span>Password</span>
+                    <span>Mật khẩu</span>
                     <input type="password" @bind="_input.Password" placeholder="Mật khẩu..." disabled="@_authBusy" />
                 </label>
                 <label class="ali-field">
-                    <span>Partner ID</span>
-                    <input @bind="_input.PartnerId" placeholder="468924b5-2f17-4173-8995-52a1abf9a114" disabled="@_authBusy" />
-                </label>
-                <label class="ali-field">
-                    <span>Bearer Token</span>
-                    <input @bind="_input.AccessToken" placeholder="Bearer eyJhbGciOi..." disabled="@_authBusy" />
+                    <span>Partner ID &amp; Token</span>
+                    <input value="Tự động lấy sau khi Verify OTP" disabled />
                 </label>
             </div>
 
@@ -76,10 +72,7 @@
                            placeholder="Mã OTP 6 số"
                            disabled="@_authBusy" />
                     <button type="button" class="btn save compact" @onclick="VerifyOtpAsync" disabled="@(_authBusy || string.IsNullOrWhiteSpace(_input.OtpCode))">
-                        <span>@(_verifyingOtp ? "Đang xác thực..." : "✓ 2. Verify OTP & Lưu")</span>
-                    </button>
-                    <button type="button" class="btn secondary compact" @onclick="SaveConfigOrManualTokenAsync" disabled="@_authBusy">
-                        <span>💾 Lưu Token</span>
+                        <span>@(_verifyingOtp ? "Đang xác thực..." : "✓ 2. Verify OTP & Kết nối")</span>
                     </button>
                 </div>
             </div>

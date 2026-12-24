@@ -504,14 +504,16 @@ CREATE INDEX IF NOT EXISTS IX_AliOnlineApps_ProvinceName ON AliOnlineApps(Provin
 
 CREATE TABLE IF NOT EXISTS GsmLinkConfigs (
     Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
-    AccountName TEXT NOT NULL DEFAULT 'Xanh SM Admin (Nam Thắng Nhượng Quyền)',
-    Email TEXT NOT NULL DEFAULT 'cskh.ntst@namthanggroup.vn',
+    AccountName TEXT NOT NULL DEFAULT 'Tài khoản XANH SM',
+    Email TEXT NOT NULL DEFAULT '',
     Password TEXT NOT NULL DEFAULT '',
-    PartnerId TEXT NOT NULL DEFAULT '468924b5-2f17-4173-8995-52a1abf9a114',
+    PartnerId TEXT NOT NULL DEFAULT '',
     AccessToken TEXT NOT NULL DEFAULT '',
     BaseUrl TEXT NOT NULL DEFAULT 'https://admin-api.vn.gsm-api.net',
     OriginUrl TEXT NOT NULL DEFAULT 'https://admin-customer.xanhsm.com',
     IsConnected INTEGER NOT NULL DEFAULT 0,
+    ConnectionState TEXT NOT NULL DEFAULT 'Chưa kết nối',
+    RequestLog TEXT NOT NULL DEFAULT '',
     LastConnectedAt TEXT NULL,
     LastStatusMessage TEXT NOT NULL DEFAULT 'Chưa kết nối',
     UpdatedAt TEXT NOT NULL
@@ -592,6 +594,87 @@ CREATE TABLE IF NOT EXISTS GsmTransactions (
 CREATE INDEX IF NOT EXISTS IX_GsmTransactions_RowOrder ON GsmTransactions(RowOrder);
 CREATE INDEX IF NOT EXISTS IX_GsmTransactions_OrderId ON GsmTransactions(OrderId);
 CREATE INDEX IF NOT EXISTS IX_GsmTransactions_CreatedAt ON GsmTransactions(CreatedAt);
+
+CREATE TABLE IF NOT EXISTS GsmExportCurrents (
+    Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    RowOrder INTEGER NOT NULL DEFAULT 0,
+    AreaCode TEXT NOT NULL DEFAULT '',
+    OrderId TEXT NOT NULL DEFAULT '',
+    Status TEXT NOT NULL DEFAULT '',
+    ServiceName TEXT NOT NULL DEFAULT '',
+    CreateTime TEXT NOT NULL DEFAULT '',
+    OrderTime TEXT NOT NULL DEFAULT '',
+    CompletedTime TEXT NOT NULL DEFAULT '',
+    CustomerPhone TEXT NOT NULL DEFAULT '',
+    DriverPhone TEXT NOT NULL DEFAULT '',
+    DriverName TEXT NOT NULL DEFAULT '',
+    VehicleModel TEXT NOT NULL DEFAULT '',
+    LicensePlate TEXT NOT NULL DEFAULT '',
+    VehicleNo TEXT NOT NULL DEFAULT '-',
+    SapProfileId TEXT NOT NULL DEFAULT '',
+    Depot TEXT NOT NULL DEFAULT '',
+    PickupCity TEXT NOT NULL DEFAULT '',
+    PickUpAddress TEXT NOT NULL DEFAULT '',
+    DropOffAddress TEXT NOT NULL DEFAULT '',
+    Distance TEXT NOT NULL DEFAULT '0',
+    PaymentMethod TEXT NOT NULL DEFAULT '',
+    TipAmount TEXT NOT NULL DEFAULT '0',
+    TotalFee TEXT NOT NULL DEFAULT '0',
+    TotalPay TEXT NOT NULL DEFAULT '0',
+    CancelReason TEXT NOT NULL DEFAULT '',
+    CancelBy TEXT NOT NULL DEFAULT '',
+    CellsAtoBBJson TEXT NOT NULL DEFAULT '[]',
+    ExportS3Key TEXT NOT NULL DEFAULT '',
+    FromDate TEXT NOT NULL,
+    ToDate TEXT NOT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_GsmExportCurrents_RowOrder ON GsmExportCurrents(RowOrder);
+CREATE INDEX IF NOT EXISTS IX_GsmExportCurrents_OrderId ON GsmExportCurrents(OrderId);
+CREATE INDEX IF NOT EXISTS IX_GsmExportCurrents_VehicleNo ON GsmExportCurrents(VehicleNo);
+CREATE INDEX IF NOT EXISTS IX_GsmExportCurrents_Status ON GsmExportCurrents(Status);
+
+CREATE TABLE IF NOT EXISTS GsmExportArchives (
+    Id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    RowOrder INTEGER NOT NULL DEFAULT 0,
+    AreaCode TEXT NOT NULL DEFAULT '',
+    OrderId TEXT NOT NULL DEFAULT '',
+    Status TEXT NOT NULL DEFAULT '',
+    ServiceName TEXT NOT NULL DEFAULT '',
+    CreateTime TEXT NOT NULL DEFAULT '',
+    OrderTime TEXT NOT NULL DEFAULT '',
+    CompletedTime TEXT NOT NULL DEFAULT '',
+    CustomerPhone TEXT NOT NULL DEFAULT '',
+    DriverPhone TEXT NOT NULL DEFAULT '',
+    DriverName TEXT NOT NULL DEFAULT '',
+    VehicleModel TEXT NOT NULL DEFAULT '',
+    LicensePlate TEXT NOT NULL DEFAULT '',
+    VehicleNo TEXT NOT NULL DEFAULT '-',
+    SapProfileId TEXT NOT NULL DEFAULT '',
+    Depot TEXT NOT NULL DEFAULT '',
+    PickupCity TEXT NOT NULL DEFAULT '',
+    PickUpAddress TEXT NOT NULL DEFAULT '',
+    DropOffAddress TEXT NOT NULL DEFAULT '',
+    Distance TEXT NOT NULL DEFAULT '0',
+    PaymentMethod TEXT NOT NULL DEFAULT '',
+    TipAmount TEXT NOT NULL DEFAULT '0',
+    TotalFee TEXT NOT NULL DEFAULT '0',
+    TotalPay TEXT NOT NULL DEFAULT '0',
+    CancelReason TEXT NOT NULL DEFAULT '',
+    CancelBy TEXT NOT NULL DEFAULT '',
+    CellsAtoBBJson TEXT NOT NULL DEFAULT '[]',
+    ExportS3Key TEXT NOT NULL DEFAULT '',
+    FromDate TEXT NOT NULL,
+    ToDate TEXT NOT NULL,
+    CreatedAt TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS IX_GsmExportArchives_OrderId ON GsmExportArchives(OrderId);
+CREATE INDEX IF NOT EXISTS IX_GsmExportArchives_RowOrder ON GsmExportArchives(RowOrder);
+CREATE INDEX IF NOT EXISTS IX_GsmExportArchives_VehicleNo ON GsmExportArchives(VehicleNo);
+CREATE INDEX IF NOT EXISTS IX_GsmExportArchives_Status ON GsmExportArchives(Status);
+CREATE INDEX IF NOT EXISTS IX_GsmExportArchives_LicensePlate ON GsmExportArchives(LicensePlate);
+CREATE INDEX IF NOT EXISTS IX_GsmExportArchives_SapProfileId ON GsmExportArchives(SapProfileId);
+CREATE INDEX IF NOT EXISTS IX_GsmExportArchives_CreatedAt ON GsmExportArchives(CreatedAt);
 " );
 
     // Nâng cấp database cũ: bổ sung cột ghép tài xế cho bảng cuốc mà không làm mất dữ liệu.
@@ -621,12 +704,74 @@ CREATE INDEX IF NOT EXISTS IX_GsmTransactions_CreatedAt ON GsmTransactions(Creat
     await EnsureColumnAsync(db, "TaxiTripArchives", "AppVehicleCode", "TEXT NOT NULL DEFAULT ''");
     await EnsureColumnAsync(db, "TaxiTripArchives", "AppTripId", "TEXT NOT NULL DEFAULT ''");
     await EnsureColumnAsync(db, "TaxiTripArchives", "AppMatchStatus", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmLinkConfigs", "ConnectionState", "TEXT NOT NULL DEFAULT 'Chưa kết nối'");
+    await EnsureColumnAsync(db, "GsmLinkConfigs", "RequestLog", "TEXT NOT NULL DEFAULT ''");
     await EnsureColumnAsync(db, "GsmOrders", "CreateTime", "TEXT NOT NULL DEFAULT ''");
     await EnsureColumnAsync(db, "GsmOrders", "OrderTime", "TEXT NOT NULL DEFAULT ''");
     await EnsureColumnAsync(db, "GsmOrders", "CompletedTime", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmOrders", "PickUpAddress", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmOrders", "DropOffAddress", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmOrders", "CustomerName", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmOrders", "ServiceName", "TEXT NOT NULL DEFAULT ''");
     await EnsureColumnAsync(db, "GsmCancelOrders", "CreateTime", "TEXT NOT NULL DEFAULT ''");
     await EnsureColumnAsync(db, "GsmCancelOrders", "OrderTime", "TEXT NOT NULL DEFAULT ''");
     await EnsureColumnAsync(db, "GsmCancelOrders", "CompletedTime", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmCancelOrders", "CustomerName", "TEXT NOT NULL DEFAULT ''");
+    await EnsureColumnAsync(db, "GsmCancelOrders", "ServiceName", "TEXT NOT NULL DEFAULT ''");
+
+    // Đảm bảo cả 2 bảng GsmExportCurrents (Current) và GsmExportArchives (Kho) có cấu trúc cột giống hệt nhau (đầy đủ 60 cột GSM + SoHieu + TollFee).
+    (string Col, string Def)[] gsmFullColumns =
+    [
+        ("SoHieu", "TEXT NOT NULL DEFAULT '-'"),
+        ("Source", "TEXT NOT NULL DEFAULT ''"),
+        ("Platform", "TEXT NOT NULL DEFAULT ''"),
+        ("ServiceType", "TEXT NOT NULL DEFAULT ''"),
+        ("TravelMode", "TEXT NOT NULL DEFAULT ''"),
+        ("CorporateId", "TEXT NOT NULL DEFAULT ''"),
+        ("PartnerId", "TEXT NOT NULL DEFAULT ''"),
+        ("PartnerTripId", "TEXT NOT NULL DEFAULT ''"),
+        ("PartnerDiscount", "TEXT NOT NULL DEFAULT '0'"),
+        ("PartnerVoucherCode", "TEXT NOT NULL DEFAULT ''"),
+        ("SapContractType", "TEXT NOT NULL DEFAULT ''"),
+        ("Hub", "TEXT NOT NULL DEFAULT ''"),
+        ("DropOffCount", "INTEGER NOT NULL DEFAULT 0"),
+        ("InsuranceProviderCode", "TEXT NOT NULL DEFAULT ''"),
+        ("CodValue", "TEXT NOT NULL DEFAULT '0'"),
+        ("BaseFee", "TEXT NOT NULL DEFAULT '0'"),
+        ("SurchargeFee", "TEXT NOT NULL DEFAULT '0'"),
+        ("Discount", "TEXT NOT NULL DEFAULT '0'"),
+        ("ApplicableFee", "TEXT NOT NULL DEFAULT '0'"),
+        ("TotalDeliveryFee", "TEXT NOT NULL DEFAULT '0'"),
+        ("TotalItemAmount", "TEXT NOT NULL DEFAULT '0'"),
+        ("TotalPromoAmount", "TEXT NOT NULL DEFAULT '0'"),
+        ("SubtotalCartItems", "TEXT NOT NULL DEFAULT '0'"),
+        ("TotalOrderPaid", "TEXT NOT NULL DEFAULT '0'"),
+        ("TollFee", "TEXT NOT NULL DEFAULT '0'"),
+        ("Item", "TEXT NOT NULL DEFAULT ''"),
+        ("StoreId", "TEXT NOT NULL DEFAULT ''"),
+        ("StoreName", "TEXT NOT NULL DEFAULT ''"),
+        ("BrandId", "TEXT NOT NULL DEFAULT ''"),
+        ("BrandName", "TEXT NOT NULL DEFAULT ''"),
+        ("CancelCode", "TEXT NOT NULL DEFAULT ''"),
+        ("CancelKey", "TEXT NOT NULL DEFAULT ''"),
+        ("DetailReason", "TEXT NOT NULL DEFAULT ''"),
+        ("StaffEmail", "TEXT NOT NULL DEFAULT ''"),
+        ("Rating", "TEXT NOT NULL DEFAULT ''"),
+        ("RatingComment", "TEXT NOT NULL DEFAULT ''"),
+        ("ShuttlePricingMode", "TEXT NOT NULL DEFAULT ''"),
+        ("DropOffCity", "TEXT NOT NULL DEFAULT ''"),
+        ("SeatQuantity", "TEXT NOT NULL DEFAULT ''"),
+        ("PickupAddressNote", "TEXT NOT NULL DEFAULT ''")
+    ];
+    foreach (var tbl in new[] { "GsmExportCurrents", "GsmExportArchives" })
+    {
+        foreach (var (col, def) in gsmFullColumns)
+        {
+            await EnsureColumnAsync(db, tbl, col, def);
+        }
+    }
+    await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_GsmExportCurrents_SoHieu ON GsmExportCurrents(SoHieu);");
+    await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_GsmExportArchives_SoHieu ON GsmExportArchives(SoHieu);");
     await MigrateAppTripTablesIfNeededAsync(db);
     await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_TaxiTripCurrents_AreaCode_DriverShiftStartAt ON TaxiTripCurrents(AreaCode, DriverShiftStartAt);");
     await db.Database.ExecuteSqlRawAsync("CREATE INDEX IF NOT EXISTS IX_TaxiTripArchives_AreaCode_DriverShiftStartAt ON TaxiTripArchives(AreaCode, DriverShiftStartAt);");

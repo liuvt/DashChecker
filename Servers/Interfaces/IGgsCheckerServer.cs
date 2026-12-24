@@ -58,6 +58,17 @@ public interface IGgsCheckerServer
         string spreadsheetId = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y",
         string sheetName = "Số Liệu Cuốc Khách",
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Đẩy dữ liệu Data Current Xanh SM (vùng A2:BB - 54 cột, trong đó cột BB là Số tài) vào Google Sheet chỉ định.
+    /// Kiểm tra sheet đích (tự tạo hoặc tự mở rộng đủ 54 cột), xóa toàn bộ dữ liệu cũ từ dòng A2 trở xuống trước khi đẩy.
+    /// </summary>
+    Task<GgsCheckerAppendResult> PushXanhSmExportSheetAsync(
+        IReadOnlyList<IReadOnlyList<object?>> rows,
+        string spreadsheetIdOrUrl,
+        string sheetName,
+        IReadOnlyList<string> headersAtoBB,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed class GgsCheckerRow

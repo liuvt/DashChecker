@@ -1,0 +1,373 @@
+@using System.Globalization
+@using DashChecker.Entities
+@using DashChecker.Extensions
+@using DashChecker.Servers.Interfaces
+@using DashChecker.Services
+@inject GsmService Gsm
+@inject IGgsCheckerServer GgsChecker
+@implements IDisposable
+
+<section class="data-card xanhsm-main-card">
+    <div class="data-toolbar">
+        <div>
+            <h2>Giao dịch Tip Xanh SM (Transactions) · Chạy độc lập</h2>
+        </div>
+        <div class="toolbar-actions">
+            <span class="xanhsm-header-pill @(_rows.Count > 0 ? "ok" : "info")">
+                <span>Data Current Tip: <strong>@_rows.Count.ToString("N0")</strong> giao dịch</span>
+            </span>
+            <span class="xanhsm-header-pill @(Gsm.IsConnected ? "ok" : "warn")">
+                <span class="status-dot @(Gsm.IsConnected ? "pulse online-dot" : "offline-dot")"></span>
+                <span>@(Gsm.IsConnected ? $"XANH SM: {Gsm.ConnectedEmail}" : "Chưa kết nối tài khoản XANH SM")</span>
+            </span>
+            @if (!Gsm.IsConnected)
+            {
+                <NavLink class="btn secondary compact" href="/link-management">
+                    <span>⇄ Quản lý Liên kết</span>
+                </NavLink>
+            }
+        </div>
+    </div>
+
+    <div class="xanhsm-filter-section">
+        <div class="xanhsm-filter-bar tip-filter-bar">
+            <label class="xanhsm-field">
+                <span>Thời gian bắt đầu (dd/MM/yyyy HH:mm:ss)</span>
+                <input type="text"
+                       class="xanhsm-input"
+                       @bind="_startText"
+                       @bind:event="oninput"
+                       @bind:after="OnStartTextInput"
+                       @onblur="NormalizeStartTextOnBlur"
+                       placeholder="dd/MM/yyyy HH:mm:ss"
+                       disabled="@_busy" />
+            </label>
+
+            <label class="xanhsm-field">
+                <span>Thời gian kết thúc (dd/MM/yyyy HH:mm:ss · Tối đa 30 ngày)</span>
+                <input type="text"
+                       class="xanhsm-input"
+                       @bind="_endText"
+                       @bind:event="oninput"
+                       @bind:after="OnEndTextInput"
+                       @onblur="NormalizeEndTextOnBlur"
+                       placeholder="dd/MM/yyyy HH:mm:ss"
+                       disabled="@_busy" />
+            </label>
+
+            <div class="xanhsm-search-action">
+                <button type="button"
+                        class="btn save xanhsm-export-btn"
+                        @onclick="RunTransactionsAsync"
+                        disabled="@(_busy || !IsValidRange)">
+                    @if (_running)
+                    {
+                        <span class="spinner"></span><span>Đang lấy Tip...</span>
+                    }
+                    else
+                    {
+                        <span>💰</span><span>Chạy lấy Tip (Transactions)</span>
+                    }
+                </button>
+            </div>
+        </div>
+
+        <div class="xanhsm-gsheet-bar">
+            <label class="xanhsm-field">
+                <span>Google Spreadsheet ID (hoặc dán Link Google Sheet muốn Push)</span>
+                <input type="text"
+                       class="xanhsm-input"
+                       @bind="_targetSpreadsheetId"
+                       placeholder="14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y"
+                       disabled="@_busy" />
+            </label>
+
+            <label class="xanhsm-field">
+                <span>Sheet Name (Tên Sheet muốn Push Tip từ dòng A2)</span>
+                <input type="text"
+                       class="xanhsm-input not-mono"
+                       @bind="_targetSheetName"
+                       placeholder="VD: Transactions"
+                       disabled="@_busy" />
+            </label>
+
+            <div class="xanhsm-gsheet-action">
+                <button type="button"
+                        class="btn gsheet-btn xanhsm-push-btn"
+                        @onclick="PushTipToGoogleSheetAsync"
+                        disabled="@(_busy || FilteredRows.Count == 0)"
+                        title="@(FilteredRows.Count == 0 ? "Không có dữ liệu Tip khớp bộ lọc để Push" : $"Xóa dữ liệu cũ từ A2 và đẩy toàn bộ {FilteredRows.Count:N0} dòng Tip đang lọc lên Google Sheet")">
+                    @if (_pushing)
+                    {
+                        <span class="spinner"></span><span>Đang Push Sheet...</span>
+                    }
+                    else
+                    {
+                        <span>⇧</span><span>Push GoogleSheet (@(FilteredRows.Count > 0 ? $"{FilteredRows.Count:N0} dòng" : (_rows.Count > 0 ? "0 dòng khớp lọc" : "Chưa có Data")))</span>
+                    }
+                </button>
+
+                @if (!string.IsNullOrWhiteSpace(TipGoogleSheetViewUrl))
+                {
+                    <a class="btn view-data-btn xanhsm-view-btn"
+                       href="@TipGoogleSheetViewUrl"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       title="Mở trang Google Sheet trên tab trình duyệt mới">
+                        <span>↗</span><span>Xem Data</span>
+                    </a>
+                }
+                else
+                {
+                    <button type="button" class="btn view-data-btn xanhsm-view-btn" disabled>
+                        <span>↗</span><span>Xem Data</span>
+                    </button>
+                }
+            </div>
+        </div>
+
+        @if (!IsValidRange)
+        {
+            <div class="inline-message error xanhsm-alert">⚠️ @RangeValidationError</div>
+        }
+        @if (_busy && !string.IsNullOrWhiteSpace(_liveProgress))
+        {
+            <div class="inline-message xanhsm-alert progress">
+                <span class="spinner dark"></span>
+                <strong>@_liveProgress</strong>
+            </div>
+        }
+        @if (!string.IsNullOrWhiteSpace(_message))
+        {
+            <div class="inline-message success xanhsm-alert">@_message</div>
+        }
+        @if (!string.IsNullOrWhiteSpace(_error))
+        {
+            <div class="inline-message error xanhsm-alert">@_error</div>
+        }
+    </div>
+
+    <div class="kpi-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));">
+        <div class="kpi-card">
+            <span>Tổng giao dịch Tip</span>
+            <strong>@FilteredRows.Count.ToString("N0")</strong>
+            <small>Lưu SQLite: GsmTransactions</small>
+        </div>
+        <div class="kpi-card revenue">
+            <span>Tổng tiền Tip</span>
+            <strong>@FilteredRows.Sum(x => x.Amount).ltvVNDCurrency()</strong>
+            <small>wallet_type=gsm_driver · type=tips</small>
+        </div>
+    </div>
+
+    <div class="grid-tools app-management-tools">
+        <div class="search-box">
+            <span class="search-icon">⌕</span>
+            <input @bind="_keyword"
+                   @bind:event="oninput"
+                   placeholder="Tìm theo Mã đơn (Order ID) hoặc thời điểm..." />
+            @if (!string.IsNullOrWhiteSpace(_keyword))
+            {
+                <button class="btn ghost compact" @onclick="() => _keyword = string.Empty">Xóa lọc</button>
+            }
+        </div>
+        <div class="table-options">
+            <div class="result-count"><strong>@FilteredRows.Count.ToString("N0")</strong> giao dịch</div>
+        </div>
+    </div>
+
+    <div class="table-frame app-management-frame xanhsm-table-frame">
+        <table class="data-grid xanhsm-compact-grid">
+            <thead>
+                <tr>
+                    <th class="col-no">#</th>
+                    <th>Mã Đơn (order_id)</th>
+                    <th class="money-col">Tiền Tip (amount)</th>
+                    <th class="col-time">Thời điểm giao dịch</th>
+                </tr>
+            </thead>
+            <tbody>
+                @if (FilteredRows.Count == 0)
+                {
+                    <tr>
+                        <td colspan="4" class="empty-table-cell">
+                            Chưa có dữ liệu Tip. Khi cần lấy Tip, chọn khoảng thời gian và bấm <strong>Chạy lấy Tip (Transactions)</strong>.
+                        </td>
+                    </tr>
+                }
+                else
+                {
+                    @for (var i = 0; i < FilteredRows.Count; i++)
+                    {
+                        var r = FilteredRows[i];
+                        <tr>
+                            <td class="col-no">@(i + 1)</td>
+                            <td><span class="xanhsm-order-code">@r.OrderId</span></td>
+                            <td class="money-col">@r.Amount.ltvVNDCurrency()</td>
+                            <td class="col-time">@r.TransactionTime</td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    private DateTime _startDate = VietnamClock.Now.Date.AddDays(-1).AddHours(5);
+    private DateTime _endDate = VietnamClock.Now.Date.AddHours(5);
+    private string _startText = string.Empty;
+    private string _endText = string.Empty;
+
+    private string _targetSpreadsheetId = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y";
+    private string _targetSheetName = "Transactions";
+
+    private string TipGoogleSheetViewUrl
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(_targetSpreadsheetId)) return string.Empty;
+            var t = _targetSpreadsheetId.Trim();
+            if (t.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || t.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                return t;
+            var m = System.Text.RegularExpressions.Regex.Match(t, @"/spreadsheets/d/([a-zA-Z0-9-_]+)");
+            var id = m.Success ? m.Groups[1].Value : t;
+            return string.IsNullOrWhiteSpace(id) ? string.Empty : $"https://docs.google.com/spreadsheets/d/{id}/edit";
+        }
+    }
+
+    private string _keyword = string.Empty;
+    private bool _running;
+    private bool _pushing;
+    private bool _busy => _running || _pushing;
+
+    private string? _parseError;
+    private string? _liveProgress;
+    private string? _message;
+    private string? _error;
+
+    private List<GsmTransactionRecord> _rows = [];
+
+    private double SelectedTotalDays => (_endDate - _startDate).TotalDays;
+
+    private bool IsValidRange =>
+        string.IsNullOrWhiteSpace(_parseError) &&
+        _endDate > _startDate &&
+        SelectedTotalDays <= GsmService.MaxAllowedDays + 0.001;
+
+    private string RangeValidationError =>
+        !string.IsNullOrWhiteSpace(_parseError) ? _parseError :
+        _endDate <= _startDate ? "Thời gian kết thúc phải lớn hơn Thời gian bắt đầu." :
+        $"Khoảng thời gian tối đa không quá {GsmService.MaxAllowedDays} ngày (đang chọn: {SelectedTotalDays:N1} ngày).";
+
+    private IReadOnlyList<GsmTransactionRecord> FilteredRows =>
+        string.IsNullOrWhiteSpace(_keyword)
+            ? _rows
+            : _rows.Where(x =>
+                x.OrderId.Contains(_keyword.Trim(), StringComparison.OrdinalIgnoreCase) ||
+                x.TransactionTime.Contains(_keyword.Trim(), StringComparison.OrdinalIgnoreCase))
+              .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _startDate = VietnamClock.Now.Date.AddDays(-1).AddHours(5);
+        _endDate = VietnamClock.Now.Date.AddHours(5);
+        _startText = _startDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+        _endText = _endDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+
+        Gsm.AuthChanged += OnGsmChanged;
+        Gsm.ProgressChanged += OnProgressChanged;
+
+        await Gsm.LoadAccountsAsync();
+        _rows = await Gsm.GetLocalTransactionsAsync();
+    }
+
+    private void OnStartTextInput() => ValidateFilterInputs(normalizeDisplayText: false);
+    private void OnEndTextInput() => ValidateFilterInputs(normalizeDisplayText: false);
+    private void NormalizeStartTextOnBlur() => ValidateFilterInputs(normalizeDisplayText: true);
+    private void NormalizeEndTextOnBlur() => ValidateFilterInputs(normalizeDisplayText: true);
+
+    private bool ValidateFilterInputs(bool normalizeDisplayText)
+    {
+        if (!GsmService.TryParseOrderDateTime(_startText, out var parsedStart))
+        {
+            _parseError = "Thời gian bắt đầu không đúng định dạng dd/MM/yyyy HH:mm:ss.";
+            return false;
+        }
+
+        if (!GsmService.TryParseOrderDateTime(_endText, out var parsedEnd))
+        {
+            _parseError = "Thời gian kết thúc không đúng định dạng dd/MM/yyyy HH:mm:ss.";
+            return false;
+        }
+
+        _startDate = parsedStart;
+        _endDate = parsedEnd;
+        _parseError = null;
+
+        if (normalizeDisplayText)
+        {
+            _startText = _startDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+            _endText = _endDate.ToString("dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
+        }
+
+        return IsValidRange;
+    }
+
+    private async Task RunTransactionsAsync()
+    {
+        if (_busy || !ValidateFilterInputs(normalizeDisplayText: true)) return;
+        _message = _error = null;
+        _running = true;
+        try
+        {
+            var fromTs = GsmService.ConvertOrderDateTimeToUnixSeconds(_startDate);
+            var toTs = GsmService.ConvertOrderDateTimeToUnixSeconds(_endDate);
+            _rows = await Gsm.FetchAndSaveTransactionsAsync(_startDate, _endDate);
+            _message = $"✅ Đã lấy {_rows.Count:N0} giao dịch Tip (start_date={fromTs}, end_date={toTs}) trong khoảng {_startText} → {_endText}.";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { _running = false; _liveProgress = null; }
+    }
+
+    private async Task PushTipToGoogleSheetAsync()
+    {
+        var targetFiltered = FilteredRows;
+        if (_busy || targetFiltered.Count == 0) return;
+        _message = _error = null;
+        if (string.IsNullOrWhiteSpace(_targetSpreadsheetId) || string.IsNullOrWhiteSpace(_targetSheetName))
+        {
+            _error = "Vui lòng nhập đầy đủ Google Spreadsheet ID và Sheet Name.";
+            return;
+        }
+
+        _pushing = true;
+        _liveProgress = $"Đang xóa dữ liệu cũ từ A2 và đẩy toàn bộ {targetFiltered.Count:N0} dòng Tip đang lọc lên Sheet '{_targetSheetName.Trim()}'...";
+        try
+        {
+            string[] tipHeaders = ["order_id", "amount", "timestamp"];
+            var tipRows = targetFiltered
+                .Select(x => (IReadOnlyList<object?>)new object?[] { x.OrderId, x.Amount, x.TransactionTime })
+                .ToList();
+
+            var res = await GgsChecker.PushXanhSmExportSheetAsync(
+                tipRows,
+                _targetSpreadsheetId,
+                _targetSheetName,
+                tipHeaders);
+
+            _message = $"✅ Đã xóa dữ liệu cũ từ A2 và Push {res.Count:N0} dòng Tip lên Google Sheet '{_targetSheetName.Trim()}' (vùng A{res.StartRow}:C{res.EndRow}).";
+        }
+        catch (Exception ex) { _error = $"Push GoogleSheet thất bại: {ex.Message}"; }
+        finally { _pushing = false; _liveProgress = null; }
+    }
+
+    private void OnGsmChanged() => _ = InvokeAsync(StateHasChanged);
+    private void OnProgressChanged(string msg) => _ = InvokeAsync(() => { _liveProgress = msg; StateHasChanged(); });
+
+    public void Dispose()
+    {
+        Gsm.AuthChanged -= OnGsmChanged;
+        Gsm.ProgressChanged -= OnProgressChanged;
+    }
+}

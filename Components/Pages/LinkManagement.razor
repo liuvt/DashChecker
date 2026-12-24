@@ -31,7 +31,7 @@
         </div>
         <div class="status-group">
             <span class="area-pill">
-                SkySoft: @_accounts.Count(x => x.IsConnected)/@_accounts.Count · Ali: @(Ali.IsConnected ? "Connected" : "Offline") · GSM: @(Gsm.IsConnected ? "Connected" : "Config")
+                SkySoft: @_accounts.Count(x => x.IsConnected)/@_accounts.Count · Ali: @(Ali.IsConnected ? "Connected" : "Offline") · XANH SM: @Gsm.ConnectedCount/@_gsmRows.Count
             </span>
         </div>
     </section>
@@ -106,8 +106,8 @@
 
         <div class="data-tabs">
             <button class="data-tab @(_activeTab == "all" ? "active" : "")" @onclick='() => SwitchTabAsync("all")'>
-                Tất cả Liên kết (SkySoft, Ali &amp; GSM)
-                <span class="tab-count">@(_accounts.Count + 2)</span>
+                Tất cả Liên kết (SkySoft, Ali &amp; XANH SM)
+                <span class="tab-count">@(_accounts.Count + 1 + _gsmRows.Count)</span>
             </button>
             <button class="data-tab @(_activeTab == "skysoft" ? "active" : "")" @onclick='() => SwitchTabAsync("skysoft")'>
                 SkySoft (Toàn bộ liên kết khu vực)
@@ -118,8 +118,8 @@
                 <span class="tab-count">@(Ali.IsConnected ? "ON" : "OFF")</span>
             </button>
             <button class="data-tab @(_activeTab == "gsm" ? "active" : "")" @onclick='() => SwitchTabAsync("gsm")'>
-                CheckerGSM — Xanh SM Admin
-                <span class="tab-count">@(Gsm.IsConnected ? "ON" : "CFG")</span>
+                Tài khoản XANH SM
+                <span class="tab-count">@Gsm.ConnectedCount/@_gsmRows.Count</span>
             </button>
             <button class="data-tab @(_activeTab == "vehicles" ? "active" : "")" @onclick='() => SwitchTabAsync("vehicles")'>
                 Nhóm Dữ liệu chung (Biển số - Số hiệu)
@@ -132,29 +132,33 @@
             <div class="link-accounts-container">
                 @if (_activeTab is "all" or "gsm")
                 {
-                    <!-- KHỐI GSM: LIÊN KẾT CHECKERGSM (XANH SM ADMIN - ADMIN-API.VN.GSM-API.NET) -->
+                    <!-- KHỐI GSM: DANH SÁCH TÀI KHOẢN XANH SM -->
                     <div class="link-provider-section">
                         <div class="link-provider-section-head">
                             <div>
-                                <span class="provider-pill ali" style="background:#059669;color:#fff">CHECKERGSM • XANH SM ADMIN</span>
+                                <span class="provider-pill ali" style="background:#059669;color:#fff">XANH SM • GSM SQLITE</span>
                                 <div class="title-with-help">
-                                    <h3>Liên kết Tài khoản CheckerGSM — Xanh SM Admin Portal</h3>
-                                    <HelpInfoButton Title="Hướng dẫn — Liên kết CheckerGSM (Xanh SM Admin)"
-                                                    Summary="Xác thực và lưu Bearer Token kết nối với admin-api.vn.gsm-api.net."
+                                    <h3>Tài khoản XANH SM:</h3>
+                                    <HelpInfoButton Title="Hướng dẫn — Danh sách Tài khoản XANH SM"
+                                                    Summary="Quản lý danh sách nhiều tài khoản XANH SM (admin-api.vn.gsm-api.net). Partner ID và Token được lấy tự động khi kết nối."
                                                     Items="@(new[]
                                                     {
-                                                        "Cách 1 (OTP): Nhập Email & Password → bấm '1. Gửi OTP' → nhập mã OTP 6 số nhận qua email → bấm '2. Verify OTP & Lưu Connect'.",
-                                                        "Cách 2 (Token): Dán trực tiếp chuỗi 'Bearer ...' vào ô Bearer Access Token rồi bấm 'Lưu Config / Bearer Token'.",
-                                                        "Khi đã có thông tin kết nối tại đây thì không cần add lại ở các màn hình /app-management."
+                                                        "Bấm '+ Thêm tài khoản XANH SM' để thêm tài khoản mới (1, 2, 3...).",
+                                                        "Cách 1 (OTP): Nhập Email & Mật khẩu → bấm 'Gửi OTP' → nhập mã OTP nhận được → bấm 'Verify' (Partner ID & Token sẽ tự động lấy).",
+                                                        "Cách 2 (Dán tay Token): Nếu đã có sẵn chuỗi Authen / Bearer Token, dán trực tiếp vào cột 'Token (Tự động)' và bấm 'Kết nối' (hoặc Enter) mà không cần Verify OTP.",
+                                                        "Cột Log request ghi nhận trực tiếp các giai đoạn gửi request & phản hồi và tự động clear khi Đã kết nối hoặc khi bấm Gửi OTP lại."
                                                     })" />
                                 </div>
                             </div>
                             <div class="link-provider-head-actions">
-                                <button type="button" class="btn secondary compact" @onclick='() => Navigation.NavigateTo("/app-management/gsm-orders")'>
-                                    <span>🟢 Mở GSM - Đơn hoàn thành</span>
+                                <button type="button" class="btn primary compact" @onclick="AddGsmAccountAsync" disabled="@_busy">
+                                    <span>＋ Thêm tài khoản XANH SM</span>
                                 </button>
-                                <button type="button" class="btn ghost compact" @onclick='() => Navigation.NavigateTo("/app-management/gsm-cancel-orders")'>
-                                    <span>🚫 Mở GSM - Đơn hủy</span>
+                                <button type="button" class="btn secondary compact" @onclick='() => Navigation.NavigateTo("/app-management/xanh-sm")'>
+                                    <span>🚕 Mở XANH SM - Cuốc xe</span>
+                                </button>
+                                <button type="button" class="btn ghost compact" @onclick='() => Navigation.NavigateTo("/app-management/gsm-transactions")'>
+                                    <span>💰 Mở XANH SM - Tip</span>
                                 </button>
                             </div>
                         </div>
@@ -162,109 +166,238 @@
                         <div class="link-account-card ali-account-card @(Gsm.IsConnected ? "connected" : "disconnected")">
                             <div class="link-card-head">
                                 <div class="link-area-badge-group">
-                                    <span class="account-area-code link-area-code ali-badge-code" style="background:#059669">GSM</span>
+                                    <span class="account-area-code link-area-code gsm-badge-code">GSM</span>
                                     <div>
                                         <div class="link-title-row">
-                                            <strong>Tài khoản Xanh SM Admin (@Gsm.ConnectedEmail)</strong>
+                                            <strong>Tài khoản XANH SM:</strong>
                                             <span class="active-session-pill ali-pill">Lưu SQLite: GsmOrders · GsmCancelOrders · GsmTransactions</span>
                                         </div>
-                                        <small>@Gsm.StatusMessage</small>
+                                        <small>Đã kết nối @Gsm.ConnectedCount / @_gsmRows.Count tài khoản · Partner ID &amp; Token lấy tự động</small>
                                     </div>
                                 </div>
                                 <div class="content-status @(Gsm.IsConnected ? "online" : "offline")">
                                     <span class="status-dot @(Gsm.IsConnected ? "pulse" : "")"></span>
-                                    @(Gsm.IsConnected ? "Connected" : "Chưa có Token")
+                                    @(Gsm.IsConnected ? $"Đã kết nối ({Gsm.ConnectedCount})" : "Chưa kết nối")
                                 </div>
                             </div>
 
-                            <div class="link-card-body ali-card-body-grid">
-                                <div class="link-section-box">
-                                    <div class="link-section-title">
-                                        <span>1. Thông tin Tài khoản &amp; Xác thực OTP (admin-api.vn.gsm-api.net)</span>
-                                        <span class="config-badge @(Gsm.HasSavedConfig ? "ok" : "warn")">
-                                            @(Gsm.HasSavedConfig ? "Đã có thông tin (Không cần add lại)" : "Chưa lưu")
-                                        </span>
-                                    </div>
+                            <div class="table-frame gsm-accounts-frame">
+                                <table class="data-grid gsm-accounts-table">
+                                    <thead>
+                                        <tr>
+                                            <th class="col-idx">#</th>
+                                            <th class="col-email">Email</th>
+                                            <th class="col-pass">Mật khẩu</th>
+                                            <th class="col-otp">OTP</th>
+                                            <th class="col-partner">Partner ID <small>(Tự động)</small></th>
+                                            <th class="col-token">Token <small>(Tự động)</small></th>
+                                            <th class="col-state">Trạng thái</th>
+                                            <th class="col-log">Log request</th>
+                                            <th class="col-act">Thao tác</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @if (_gsmRows.Count == 0)
+                                        {
+                                            <tr>
+                                                <td colspan="9" class="gsm-empty-cell">
+                                                    Chưa có tài khoản XANH SM nào. Bấm <strong>“＋ Thêm tài khoản XANH SM”</strong> để thêm mới.
+                                                </td>
+                                            </tr>
+                                        }
+                                        else
+                                        {
+                                            @for (var idx = 0; idx < _gsmRows.Count; idx++)
+                                            {
+                                                var row = _gsmRows[idx];
+                                                var rowNo = idx + 1;
+                                                var stateClass = GetGsmStateCss(row);
 
-                                    <div class="link-form-grid two-cols" style="margin-top:8px">
-                                        <label class="field">
-                                            <span>Email Admin</span>
-                                            <input class="grid-input" @bind="_gsmInput.Email" placeholder="cskh.ntst@namthanggroup.vn" disabled="@_connectingGsm" />
-                                        </label>
-                                        <label class="field">
-                                            <span>Mật khẩu (Password)</span>
-                                            <div class="ALI-pass-wrap">
-                                                <input class="grid-input"
-                                                       type="@(_showGsmPassword ? "text" : "password")"
-                                                       @bind="_gsmInput.Password"
-                                                       placeholder="Nhập mật khẩu GSM..."
-                                                       disabled="@_connectingGsm" />
-                                                <button type="button" class="mini-btn" @onclick="() => _showGsmPassword = !_showGsmPassword">
-                                                    @(_showGsmPassword ? "Ẩn" : "Hiện")
-                                                </button>
-                                            </div>
-                                        </label>
-                                    </div>
-
-                                    <div class="link-form-grid two-cols" style="margin-top:8px">
-                                        <label class="field">
-                                            <span>Mã OTP 6 số (Nhận qua Email sau khi bấm Gửi OTP)</span>
-                                            <input class="grid-input" @bind="_gsmInput.OtpCode" placeholder="Nhập 6 số OTP..." disabled="@_connectingGsm" />
-                                        </label>
-                                        <label class="field">
-                                            <span>Partner ID (Nam Thắng Nhượng Quyền)</span>
-                                            <input class="grid-input" @bind="_gsmInput.PartnerId" placeholder="468924b5-2f17-4173-8995-52a1abf9a114" disabled="@_connectingGsm" />
-                                        </label>
-                                    </div>
-                                </div>
-
-                                <div class="link-section-box">
-                                    <div class="link-section-title">
-                                        <span>2. Bearer Access Token &amp; Trạng thái Liên kết</span>
-                                        <span class="config-badge @(Gsm.IsConnected ? "ok" : "warn")">
-                                            @(Gsm.IsConnected ? "Token Sẵn Sàng" : "Chưa có Token")
-                                        </span>
-                                    </div>
-
-                                    <label class="field" style="margin-top:8px">
-                                        <span>Bearer Access Token (Tự động lưu khi Verify OTP hoặc dán trực tiếp vào đây)</span>
-                                        <input class="grid-input" @bind="_gsmInput.AccessToken" placeholder="Bearer eyJhbGciOi..." disabled="@_connectingGsm" />
-                                    </label>
-
-                                    <div class="link-kv-grid" style="margin-top:10px">
-                                        <div>
-                                            <span>Bảng SQLite cục bộ</span>
-                                            <strong>GsmOrders · GsmCancelOrders · GsmTransactions</strong>
-                                        </div>
-                                        <div>
-                                            <span>Cập nhật kết nối lần cuối</span>
-                                            <strong>@(Gsm.LastConnectedAt?.ToString("dd/MM/yyyy HH:mm:ss") ?? "—")</strong>
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="link-card-foot">
-                                <div class="link-foot-left" style="flex-wrap:wrap;gap:8px">
-                                    <button type="button" class="btn primary compact" @onclick="SendGsmOtpAsync" disabled="@_busy">
-                                        <span>✉ 1. Gửi OTP</span>
-                                    </button>
-                                    <button type="button" class="btn save compact" @onclick="VerifyGsmOtpAsync" disabled="@(_busy || string.IsNullOrWhiteSpace(_gsmInput.OtpCode))">
-                                        <span>✓ 2. Verify OTP &amp; Lưu Connect</span>
-                                    </button>
-                                    <button type="button" class="btn secondary compact" @onclick="SaveGsmConfigAsync" disabled="@_busy">
-                                        <span>💾 Lưu Config / Bearer Token</span>
-                                    </button>
-                                    <button type="button" class="btn ghost compact" @onclick="DirectLoginGsmAsync" disabled="@_busy">
-                                        <span>⚡ Login trực tiếp</span>
-                                    </button>
-                                    @if (Gsm.IsConnected)
-                                    {
-                                        <button type="button" class="btn secondary compact" @onclick="DisconnectGsmAsync" disabled="@_busy">
-                                            <span>✕ Xóa Token</span>
-                                        </button>
-                                    }
-                                </div>
+                                                <tr class="gsm-account-row @(row.IsConnected ? "row-connected" : "")">
+                                                    <td class="col-idx">
+                                                        <span class="gsm-row-index">@rowNo</span>
+                                                    </td>
+                                                    <td class="col-email">
+                                                        <input class="grid-input"
+                                                               @bind="row.Email"
+                                                               placeholder="email@namthanggroup.vn"
+                                                               disabled="@row.IsBusy" />
+                                                    </td>
+                                                    <td class="col-pass">
+                                                        <div class="ALI-pass-wrap">
+                                                            <input class="grid-input"
+                                                                   type="@(row.ShowPassword ? "text" : "password")"
+                                                                   @bind="row.Password"
+                                                                   placeholder="Mật khẩu..."
+                                                                   disabled="@row.IsBusy" />
+                                                            <button type="button"
+                                                                    class="mini-btn"
+                                                                    @onclick="() => row.ShowPassword = !row.ShowPassword"
+                                                                    title="Hiện/Ẩn mật khẩu">
+                                                                @(row.ShowPassword ? "Ẩn" : "Hiện")
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                    <td class="col-otp">
+                                                        <div class="gsm-otp-cell">
+                                                            <input class="grid-input gsm-otp-input"
+                                                                   @bind="row.OtpCode"
+                                                                   @bind:event="oninput"
+                                                                   maxlength="10"
+                                                                   placeholder="Mã OTP"
+                                                                   disabled="@row.IsBusy" />
+                                                            <button type="button"
+                                                                    class="btn primary compact gsm-otp-btn"
+                                                                    @onclick="() => SendGsmOtpRowAsync(row)"
+                                                                    disabled="@row.IsBusy"
+                                                                    title="Gửi mã OTP tới Email (Tự động clear log cũ)">
+                                                                <span>Gửi OTP</span>
+                                                            </button>
+                                                            <button type="button"
+                                                                    class="btn save compact gsm-otp-btn"
+                                                                    @onclick="() => VerifyGsmOtpRowAsync(row)"
+                                                                    disabled="@(row.IsBusy || string.IsNullOrWhiteSpace(row.OtpCode))"
+                                                                    title="Xác thực OTP để tự động lấy Partner ID & Token">
+                                                                <span>Verify</span>
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                    <td class="col-partner">
+                                                        @if (row.IsConnected && !string.IsNullOrWhiteSpace(row.PartnerId))
+                                                        {
+                                                            <span class="gsm-auto-value ok" title="@row.PartnerId">
+                                                                @ShortenMiddle(row.PartnerId, 10, 6)
+                                                            </span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <span class="gsm-auto-value muted">Lấy tự động</span>
+                                                        }
+                                                    </td>
+                                                    <td class="col-token">
+                                                        @if (row.IsConnected && !string.IsNullOrWhiteSpace(row.AccessToken) && !row.EditingToken)
+                                                        {
+                                                            <div class="gsm-token-connected">
+                                                                <span class="gsm-auto-value ok" title="Token đã sẵn sàng — Bấm 'Dán' nếu muốn dán tay chuỗi Authen mới">
+                                                                    @MaskGsmToken(row.AccessToken)
+                                                                </span>
+                                                                <button type="button"
+                                                                        class="mini-btn"
+                                                                        @onclick="() => BeginPasteManualToken(row)"
+                                                                        disabled="@row.IsBusy"
+                                                                        title="Dán tay chuỗi Authen / Bearer Token khác">
+                                                                    Dán
+                                                                </button>
+                                                            </div>
+                                                        }
+                                                        else
+                                                        {
+                                                            <div class="gsm-token-paste-wrap">
+                                                                <input class="grid-input gsm-token-input"
+                                                                       @bind="row.ManualToken"
+                                                                       @bind:event="oninput"
+                                                                       @onkeydown="e => OnManualTokenKeyDownAsync(e, row)"
+                                                                       placeholder="Tự động hoặc dán Authen..."
+                                                                       title="Lấy tự động khi Verify OTP, hoặc dán trực tiếp chuỗi Bearer Token có sẵn vào đây (không cần Verify OTP)"
+                                                                       disabled="@row.IsBusy" />
+                                                                @if (!string.IsNullOrWhiteSpace(row.ManualToken))
+                                                                {
+                                                                    <button type="button"
+                                                                            class="btn save compact gsm-otp-btn"
+                                                                            @onclick="() => ApplyManualTokenRowAsync(row)"
+                                                                            disabled="@row.IsBusy"
+                                                                            title="Kết nối ngay bằng chuỗi Authen vừa dán (không cần Verify OTP)">
+                                                                        <span>Kết nối</span>
+                                                                    </button>
+                                                                }
+                                                                @if (row.EditingToken)
+                                                                {
+                                                                    <button type="button"
+                                                                            class="mini-btn"
+                                                                            @onclick="() => CancelPasteManualToken(row)"
+                                                                            disabled="@row.IsBusy"
+                                                                            title="Hủy dán lại">
+                                                                        Hủy
+                                                                    </button>
+                                                                }
+                                                            </div>
+                                                        }
+                                                    </td>
+                                                    <td class="col-state">
+                                                        <span class="gsm-state-badge @stateClass">
+                                                            @if (row.IsBusy)
+                                                            {
+                                                                <span class="spinner dark" style="width:11px;height:11px;border-width:2px"></span>
+                                                            }
+                                                            else
+                                                            {
+                                                                <span class="status-dot @(row.IsConnected ? "pulse online-dot" : "offline-dot")"></span>
+                                                            }
+                                                            <span>@(string.IsNullOrWhiteSpace(row.ConnectionState) ? (row.IsConnected ? "Đã kết nối" : "Chưa kết nối") : row.ConnectionState)</span>
+                                                        </span>
+                                                        @if (row.IsConnected && row.LastConnectedAt.HasValue)
+                                                        {
+                                                            <small class="gsm-connected-time">@row.LastConnectedAt.Value.ToString("dd/MM HH:mm")</small>
+                                                        }
+                                                    </td>
+                                                    <td class="col-log">
+                                                        @if (string.IsNullOrWhiteSpace(row.RequestLog))
+                                                        {
+                                                            <span class="gsm-log-empty">—</span>
+                                                        }
+                                                        else
+                                                        {
+                                                            <div class="gsm-request-log">
+                                                                @foreach (var logLine in SplitLogLines(row.RequestLog))
+                                                                {
+                                                                    <div class="gsm-log-line @GetLogLineCss(logLine)">@logLine</div>
+                                                                }
+                                                            </div>
+                                                        }
+                                                    </td>
+                                                    <td class="col-act">
+                                                        <div class="gsm-row-actions">
+                                                            <button type="button"
+                                                                    class="mini-btn"
+                                                                    @onclick="() => SaveGsmRowCredentialsAsync(row)"
+                                                                    disabled="@row.IsBusy"
+                                                                    title="Lưu Email & Mật khẩu">
+                                                                Lưu
+                                                            </button>
+                                                            @if (row.IsConnected)
+                                                            {
+                                                                <button type="button"
+                                                                        class="mini-btn warn"
+                                                                        @onclick="() => DisconnectGsmRowAsync(row)"
+                                                                        disabled="@row.IsBusy"
+                                                                        title="Ngắt kết nối / Xóa Token">
+                                                                    Ngắt
+                                                                </button>
+                                                            }
+                                                            else
+                                                            {
+                                                                <button type="button"
+                                                                        class="mini-btn"
+                                                                        @onclick="() => DirectLoginGsmRowAsync(row)"
+                                                                        disabled="@row.IsBusy"
+                                                                        title="Thử Login trực tiếp không qua OTP">
+                                                                    Login
+                                                                </button>
+                                                            }
+                                                            <button type="button"
+                                                                    class="mini-btn danger"
+                                                                    @onclick="() => DeleteGsmRowAsync(row)"
+                                                                    disabled="@row.IsBusy"
+                                                                    title="Xóa tài khoản này khỏi danh sách">
+                                                                ✕
+                                                            </button>
+                                                        </div>
+                                                    </td>
+                                                </tr>
+                                            }
+                                        }
+                                    </tbody>
+                                </table>
                             </div>
                         </div>
                     </div>
@@ -836,9 +969,8 @@
     private bool _connectingAli;
     private string _selectedPresetKey = "05:05:00";
 
-    private GsmConfigInputModel _gsmInput = new();
-    private bool _showGsmPassword;
-    private bool _connectingGsm;
+    private List<GsmConfigInputModel> _gsmRows = [];
+    private bool _connectingGsm => _gsmRows.Any(x => x.IsBusy);
 
     private string _vehicleSearch = string.Empty;
     private string _filterMode = "all";
@@ -864,7 +996,7 @@
         LinkService.Changed += OnLinkServiceChanged;
         Ali.AuthChanged += OnAliAuthChanged;
         AliWorker.StatusChanged += OnWorkerChanged;
-        Gsm.AuthChanged += OnAliAuthChanged;
+        Gsm.AuthChanged += OnGsmAuthChanged;
         await ReloadAllAsync();
     }
 
@@ -875,6 +1007,12 @@
     });
 
     private void OnAliAuthChanged() => _ = InvokeAsync(StateHasChanged);
+
+    private void OnGsmAuthChanged() => _ = InvokeAsync(() =>
+    {
+        SyncGsmRowsFromService(preserveUserEdits: true);
+        StateHasChanged();
+    });
 
     private void OnWorkerChanged() => _ = InvokeAsync(() =>
     {
@@ -922,15 +1060,8 @@
                 };
             }
 
-            var gsmCfg = await Gsm.LoadOrSeedConfigAsync();
-            _gsmInput = new GsmConfigInputModel
-            {
-                AccountName = gsmCfg.AccountName,
-                Email = gsmCfg.Email,
-                Password = gsmCfg.Password,
-                PartnerId = gsmCfg.PartnerId,
-                AccessToken = gsmCfg.AccessToken
-            };
+            await Gsm.LoadAccountsAsync();
+            SyncGsmRowsFromService(preserveUserEdits: false);
         }
         finally
         {
@@ -980,77 +1111,243 @@
         _message = "Đã ngắt kết nối phiên Tài khoản Ali.";
     }
 
-    private async Task SendGsmOtpAsync()
+    private void SyncGsmRowsFromService(bool preserveUserEdits)
     {
-        _message = _error = null;
-        _connectingGsm = true;
-        try
+        var existingById = _gsmRows.ToDictionary(x => x.Id);
+        var updated = new List<GsmConfigInputModel>();
+
+        foreach (var cfg in Gsm.Accounts)
         {
-            var res = await Gsm.SendOtpAsync(_gsmInput.Email, _gsmInput.Password, _gsmInput.PartnerId);
-            if (res.Success) _message = res.Message;
-            else _error = res.Message;
+            if (preserveUserEdits && existingById.TryGetValue(cfg.Id, out var current))
+            {
+                current.AccountName = cfg.AccountName;
+                if (string.IsNullOrWhiteSpace(current.Email) && !string.IsNullOrWhiteSpace(cfg.Email))
+                    current.Email = cfg.Email;
+                if (!current.IsBusy && string.IsNullOrWhiteSpace(current.Password))
+                    current.Password = cfg.Password;
+                current.PartnerId = cfg.PartnerId;
+                current.AccessToken = cfg.AccessToken;
+                current.IsConnected = cfg.IsConnected;
+                current.ConnectionState = cfg.ConnectionState;
+                current.RequestLog = cfg.RequestLog;
+                current.LastConnectedAt = cfg.LastConnectedAt;
+                if (cfg.IsConnected)
+                {
+                    current.OtpCode = string.Empty;
+                    if (!current.EditingToken)
+                        current.ManualToken = string.Empty;
+                }
+                updated.Add(current);
+            }
+            else
+            {
+                updated.Add(new GsmConfigInputModel
+                {
+                    Id = cfg.Id,
+                    AccountName = cfg.AccountName,
+                    Email = cfg.Email,
+                    Password = cfg.Password,
+                    PartnerId = cfg.PartnerId,
+                    AccessToken = cfg.AccessToken,
+                    IsConnected = cfg.IsConnected,
+                    ConnectionState = cfg.ConnectionState,
+                    RequestLog = cfg.RequestLog,
+                    LastConnectedAt = cfg.LastConnectedAt
+                });
+            }
         }
-        catch (Exception ex) { _error = ex.Message; }
-        finally { _connectingGsm = false; }
+
+        _gsmRows = updated;
     }
 
-    private async Task VerifyGsmOtpAsync()
+    private async Task AddGsmAccountAsync()
     {
         _message = _error = null;
-        _connectingGsm = true;
+        await Gsm.AddAccountAsync();
+        SyncGsmRowsFromService(preserveUserEdits: true);
+    }
+
+    private async Task SaveGsmRowCredentialsAsync(GsmConfigInputModel row)
+    {
+        // Nếu người dùng đã dán chuỗi Authen vào ô Token rồi bấm Lưu thì kết nối luôn bằng Token đó (không cần Verify OTP)
+        if (!string.IsNullOrWhiteSpace(row.ManualToken))
+        {
+            await ApplyManualTokenRowAsync(row);
+            return;
+        }
+
+        _message = _error = null;
+        row.IsBusy = true;
         try
         {
-            var res = await Gsm.VerifyOtpAndConnectAsync(_gsmInput.Email, _gsmInput.OtpCode, _gsmInput.Password, _gsmInput.PartnerId);
+            await Gsm.SaveAccountCredentialsAsync(row.Id, row.Email, row.Password);
+            SyncGsmRowsFromService(preserveUserEdits: true);
+            _message = $"Đã lưu thông tin tài khoản XANH SM ({(string.IsNullOrWhiteSpace(row.Email) ? "#" + row.Id : row.Email)}).";
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { row.IsBusy = false; }
+    }
+
+    private void BeginPasteManualToken(GsmConfigInputModel row)
+    {
+        row.ManualToken = string.Empty;
+        row.EditingToken = true;
+    }
+
+    private void CancelPasteManualToken(GsmConfigInputModel row)
+    {
+        row.ManualToken = string.Empty;
+        row.EditingToken = false;
+    }
+
+    private async Task OnManualTokenKeyDownAsync(KeyboardEventArgs e, GsmConfigInputModel row)
+    {
+        if (e.Key == "Enter" && !string.IsNullOrWhiteSpace(row.ManualToken) && !row.IsBusy)
+        {
+            await ApplyManualTokenRowAsync(row);
+        }
+    }
+
+    private async Task ApplyManualTokenRowAsync(GsmConfigInputModel row)
+    {
+        if (string.IsNullOrWhiteSpace(row.ManualToken))
+            return;
+
+        _message = _error = null;
+        row.IsBusy = true;
+        try
+        {
+            var res = await Gsm.ConnectWithManualTokenForAccountAsync(row.Id, row.Email, row.Password, row.ManualToken);
             if (res.Success)
             {
-                _gsmInput.AccessToken = res.AccessToken ?? Gsm.AccessToken;
-                _gsmInput.OtpCode = string.Empty;
+                row.ManualToken = string.Empty;
+                row.EditingToken = false;
+                row.OtpCode = string.Empty;
                 _message = res.Message;
             }
-            else _error = res.Message;
+            SyncGsmRowsFromService(preserveUserEdits: true);
         }
         catch (Exception ex) { _error = ex.Message; }
-        finally { _connectingGsm = false; }
+        finally { row.IsBusy = false; }
     }
 
-    private async Task DirectLoginGsmAsync()
+    private async Task SendGsmOtpRowAsync(GsmConfigInputModel row)
     {
         _message = _error = null;
-        _connectingGsm = true;
+        row.IsBusy = true;
         try
         {
-            var res = await Gsm.DirectLoginAndConnectAsync(_gsmInput.Email, _gsmInput.Password, _gsmInput.PartnerId);
+            await Gsm.SendOtpForAccountAsync(row.Id, row.Email, row.Password);
+            SyncGsmRowsFromService(preserveUserEdits: true);
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { row.IsBusy = false; }
+    }
+
+    private async Task VerifyGsmOtpRowAsync(GsmConfigInputModel row)
+    {
+        _message = _error = null;
+        row.IsBusy = true;
+        try
+        {
+            var res = await Gsm.VerifyOtpForAccountAsync(row.Id, row.Email, row.OtpCode, row.Password);
+            SyncGsmRowsFromService(preserveUserEdits: true);
             if (res.Success)
             {
-                _gsmInput.AccessToken = res.AccessToken ?? Gsm.AccessToken;
+                row.OtpCode = string.Empty;
                 _message = res.Message;
             }
-            else _error = res.Message;
         }
         catch (Exception ex) { _error = ex.Message; }
-        finally { _connectingGsm = false; }
+        finally { row.IsBusy = false; }
     }
 
-    private async Task SaveGsmConfigAsync()
+    private async Task DirectLoginGsmRowAsync(GsmConfigInputModel row)
     {
         _message = _error = null;
-        _connectingGsm = true;
+        row.IsBusy = true;
         try
         {
-            var saved = await Gsm.SaveConfigAsync(_gsmInput);
-            _gsmInput.AccessToken = saved.AccessToken;
-            _message = saved.LastStatusMessage;
+            var res = await Gsm.DirectLoginForAccountAsync(row.Id, row.Email, row.Password);
+            SyncGsmRowsFromService(preserveUserEdits: true);
+            if (res.Success)
+                _message = res.Message;
         }
         catch (Exception ex) { _error = ex.Message; }
-        finally { _connectingGsm = false; }
+        finally { row.IsBusy = false; }
     }
 
-    private async Task DisconnectGsmAsync()
+    private async Task DisconnectGsmRowAsync(GsmConfigInputModel row)
     {
         _message = _error = null;
-        await Gsm.DisconnectAsync();
-        _gsmInput.AccessToken = string.Empty;
-        _message = "Đã xóa Bearer Token phiên CheckerGSM.";
+        row.IsBusy = true;
+        try
+        {
+            await Gsm.DisconnectAccountAsync(row.Id);
+            SyncGsmRowsFromService(preserveUserEdits: true);
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { row.IsBusy = false; }
+    }
+
+    private async Task DeleteGsmRowAsync(GsmConfigInputModel row)
+    {
+        _message = _error = null;
+        row.IsBusy = true;
+        try
+        {
+            await Gsm.DeleteAccountAsync(row.Id);
+            SyncGsmRowsFromService(preserveUserEdits: true);
+        }
+        catch (Exception ex) { _error = ex.Message; }
+        finally { row.IsBusy = false; }
+    }
+
+    private static string GetGsmStateCss(GsmConfigInputModel row)
+    {
+        if (row.IsConnected) return "connected";
+        if (row.IsBusy || row.ConnectionState.Contains("Đang", StringComparison.OrdinalIgnoreCase)) return "pending";
+        if (row.ConnectionState.Contains("Chờ Verify", StringComparison.OrdinalIgnoreCase)) return "waiting-otp";
+        if (!string.IsNullOrWhiteSpace(row.RequestLog) &&
+            (row.RequestLog.Contains("LỖI", StringComparison.OrdinalIgnoreCase) ||
+             row.RequestLog.Contains("HẾT HẠN", StringComparison.OrdinalIgnoreCase)))
+            return "error";
+        return "disconnected";
+    }
+
+    private static IReadOnlyList<string> SplitLogLines(string? log) =>
+        string.IsNullOrWhiteSpace(log)
+            ? []
+            : log.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static string GetLogLineCss(string line)
+    {
+        if (line.Contains("LỖI", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("HẾT HẠN", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("FAILED", StringComparison.OrdinalIgnoreCase))
+            return "log-err";
+        if (line.Contains("THÀNH CÔNG", StringComparison.OrdinalIgnoreCase) ||
+            line.Contains("OK]", StringComparison.OrdinalIgnoreCase))
+            return "log-ok";
+        return "log-info";
+    }
+
+    private static string ShortenMiddle(string? value, int head, int tail)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return "—";
+        var s = value.Trim();
+        if (s.Length <= head + tail + 3) return s;
+        return $"{s[..head]}…{s[^tail..]}";
+    }
+
+    private static string MaskGsmToken(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token)) return "—";
+        var raw = token.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+            ? token[7..].Trim()
+            : token.Trim();
+        if (raw.Length <= 14) return "Bearer ••••••••";
+        return $"Bearer {raw[..8]}••••{raw[^5..]}";
     }
 
     private void BeginAddAccount()
@@ -1395,7 +1692,7 @@
         LinkService.Changed -= OnLinkServiceChanged;
         Ali.AuthChanged -= OnAliAuthChanged;
         AliWorker.StatusChanged -= OnWorkerChanged;
-        Gsm.AuthChanged -= OnAliAuthChanged;
+        Gsm.AuthChanged -= OnGsmAuthChanged;
     }
 }
 

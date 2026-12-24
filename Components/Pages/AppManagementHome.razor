@@ -41,15 +41,15 @@
     </section>
 
     <section class="app-module-grid">
-        @foreach (var module in AppModuleDefinition.All.Values)
+        @foreach (var module in AppModuleDefinition.All.Values.Where(m => m.Key is not ("gsm-orders" or "gsm-cancel-orders")))
         {
-            var cardClass = module.Key is "ali" or "gsm-orders" or "gsm-cancel-orders" or "gsm-transactions"
+            var cardClass = module.Key is "ali" or "xanh-sm" or "gsm-transactions"
                 ? "app-module-card featured-module-card"
                 : "app-module-card";
             <NavLink class="@cardClass" href="@($"/app-management/{module.Key}")">
                 <div class="app-module-icon @($"icon-{module.Key}")">@ModuleIcon(module.Key)</div>
                 <div>
-                    <strong>@module.Title</strong>
+                    <strong>@(module.Key == "xanh-sm" ? "XANH SM (GSM) · Cuốc xe" : module.Key == "gsm-transactions" ? "XANH SM (GSM) · Tip" : module.Title)</strong>
                     <span>@ModuleSubtitle(module)</span>
                 </div>
                 <b>→</b>

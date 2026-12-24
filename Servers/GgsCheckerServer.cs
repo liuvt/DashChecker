@@ -202,6 +202,223 @@ public sealed class GgsCheckerServer : IGgsCheckerServer, IDisposable
         }
     }
 
+    public async Task<GgsCheckerAppendResult> PushXanhSmExportSheetAsync(
+        IReadOnlyList<IReadOnlyList<object?>> rows,
+        string spreadsheetIdOrUrl,
+        string sheetName,
+        IReadOnlyList<string> headersAtoBB,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        ArgumentNullException.ThrowIfNull(headersAtoBB);
+
+        var targetSpreadsheetId = ExtractSpreadsheetId(spreadsheetIdOrUrl);
+        if (string.IsNullOrWhiteSpace(targetSpreadsheetId))
+            throw new InvalidOperationException("Vui lòng nhập Google Spreadsheet ID (hoặc dán link Google Sheet) hợp lệ.");
+
+        var targetSheetName = (sheetName ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(targetSheetName))
+            throw new InvalidOperationException("Vui lòng nhập tên Sheet (Sheet Name) muốn Push lên Google Sheet.");
+
+        const string exportStartCol = "A";
+        var exportColumnCount = Math.Max(1, headersAtoBB.Count);
+        var exportEndCol = ToColumnLetter(exportColumnCount);
+
+        await _writeLock.WaitAsync(cancellationToken);
+        try
+        {
+            var requiredLastRow = Math.Max(StartRow, StartRow + rows.Count - 1);
+            var actualSheetTitle = await EnsureSheetDimensionsAndHeaderAsync(
+                targetSpreadsheetId,
+                targetSheetName,
+                requiredLastRow,
+                exportColumnCount,
+                headersAtoBB.Cast<object>().ToList(),
+                $"{exportStartCol}1:{exportEndCol}1",
+                cancellationToken);
+
+            // Xóa sạch toàn bộ dữ liệu cũ từ dòng A2 trở xuống trước khi đẩy dữ liệu mới
+            var clearRange = $"'{EscapeSheetName(actualSheetTitle)}'!{exportStartCol}{StartRow}:{exportEndCol}";
+            await _sheetsService.ltvClearSheetValuesAsync(
+                targetSpreadsheetId,
+                clearRange,
+                cancellationToken);
+
+            if (rows.Count == 0)
+                return new GgsCheckerAppendResult(StartRow, StartRow, 0);
+
+            var endRow = StartRow + rows.Count - 1;
+            var values = rows
+                .Select(row => (IList<object>)NormalizeValues(row, exportColumnCount))
+                .ToList();
+
+            var body = new ValueRange { Values = values };
+            var writeRange = $"'{EscapeSheetName(actualSheetTitle)}'!{exportStartCol}{StartRow}:{exportEndCol}{endRow}";
+
+            await _sheetsService.UpdateSheetValuesAsync(
+                targetSpreadsheetId,
+                writeRange,
+                body,
+                cancellationToken);
+
+            return new GgsCheckerAppendResult(StartRow, endRow, rows.Count);
+        }
+        finally
+        {
+            _writeLock.Release();
+        }
+    }
+
+    private static string ExtractSpreadsheetId(string? rawIdOrUrl)
+    {
+        if (string.IsNullOrWhiteSpace(rawIdOrUrl))
+            return string.Empty;
+
+        var trimmed = rawIdOrUrl.Trim();
+        var match = System.Text.RegularExpressions.Regex.Match(
+            trimmed,
+            @"/spreadsheets/d/([a-zA-Z0-9-_]+)");
+
+        return match.Success ? match.Groups[1].Value : trimmed;
+    }
+
+    private async Task<string> EnsureSheetDimensionsAndHeaderAsync(
+        string spreadsheetId,
+        string sheetName,
+        int requiredLastRow,
+        int requiredColumnCount,
+        IList<object> headers,
+        string headerRange,
+        CancellationToken cancellationToken)
+    {
+        var get = _sheetsService.Spreadsheets.Get(spreadsheetId);
+        get.Fields = "sheets.properties(sheetId,title,gridProperties.rowCount,gridProperties.columnCount)";
+        var spreadsheet = await get.ExecuteAsync(cancellationToken);
+
+        var sheet = spreadsheet.Sheets?.FirstOrDefault(x =>
+            string.Equals(x.Properties?.Title, sheetName, StringComparison.OrdinalIgnoreCase));
+
+        if (sheet is null)
+        {
+            var addSheetBatch = new BatchUpdateSpreadsheetRequest
+            {
+                Requests = new List<Request>
+                {
+                    new()
+                    {
+                        AddSheet = new AddSheetRequest
+                        {
+                            Properties = new SheetProperties
+                            {
+                                Title = sheetName,
+                                GridProperties = new GridProperties
+                                {
+                                    RowCount = Math.Max(1000, requiredLastRow + 100),
+                                    ColumnCount = Math.Max(26, requiredColumnCount)
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+
+            await _sheetsService.Spreadsheets.BatchUpdate(addSheetBatch, spreadsheetId)
+                .ExecuteAsync(cancellationToken);
+
+            var headerBody = new ValueRange { Values = new List<IList<object>> { headers } };
+            await _sheetsService.UpdateSheetValuesAsync(
+                spreadsheetId,
+                $"'{EscapeSheetName(sheetName)}'!{headerRange}",
+                headerBody,
+                cancellationToken);
+
+            return sheetName;
+        }
+
+        if (sheet.Properties?.SheetId is not int sheetId)
+            throw new InvalidOperationException($"Không tìm thấy Sheet '{sheetName}'.");
+
+        var actualTitle = sheet.Properties.Title ?? sheetName;
+        var currentRowCount = sheet.Properties.GridProperties?.RowCount ?? 0;
+        var currentColCount = sheet.Properties.GridProperties?.ColumnCount ?? 0;
+
+        var requests = new List<Request>();
+        if (requiredLastRow > currentRowCount)
+        {
+            requests.Add(new Request
+            {
+                AppendDimension = new AppendDimensionRequest
+                {
+                    SheetId = sheetId,
+                    Dimension = "ROWS",
+                    Length = requiredLastRow - currentRowCount
+                }
+            });
+        }
+
+        if (requiredColumnCount > currentColCount)
+        {
+            requests.Add(new Request
+            {
+                AppendDimension = new AppendDimensionRequest
+                {
+                    SheetId = sheetId,
+                    Dimension = "COLUMNS",
+                    Length = requiredColumnCount - currentColCount
+                }
+            });
+        }
+
+        if (requests.Count > 0)
+        {
+            await _sheetsService.Spreadsheets.BatchUpdate(
+                    new BatchUpdateSpreadsheetRequest { Requests = requests },
+                    spreadsheetId)
+                .ExecuteAsync(cancellationToken);
+        }
+
+        // Nếu dòng 1 của sheet đang trống hoặc chưa có cột BB ("Số tài"), điền tiêu đề chuẩn A1:BB1
+        var existingHeader = await _sheetsService.ltvGetSheetValuesAsync(
+            spreadsheetId,
+            $"'{EscapeSheetName(actualTitle)}'!{headerRange}",
+            cancellationToken);
+
+        if (existingHeader.Count == 0 || !HasAnyValue(existingHeader[0]))
+        {
+            var headerBody = new ValueRange { Values = new List<IList<object>> { headers } };
+            await _sheetsService.UpdateSheetValuesAsync(
+                spreadsheetId,
+                $"'{EscapeSheetName(actualTitle)}'!{headerRange}",
+                headerBody,
+                cancellationToken);
+        }
+        else if (existingHeader[0].Count < requiredColumnCount)
+        {
+            var lastCol = ToColumnLetter(requiredColumnCount);
+            var lastHeader = new ValueRange { Values = new List<IList<object>> { new List<object> { headers[^1] } } };
+            await _sheetsService.UpdateSheetValuesAsync(
+                spreadsheetId,
+                $"'{EscapeSheetName(actualTitle)}'!{lastCol}1:{lastCol}1",
+                lastHeader,
+                cancellationToken);
+        }
+
+        return actualTitle;
+    }
+
+    private static string ToColumnLetter(int columnNumber)
+    {
+        var dividend = columnNumber;
+        var columnName = string.Empty;
+        while (dividend > 0)
+        {
+            var modulo = (dividend - 1) % 26;
+            columnName = Convert.ToChar('A' + modulo) + columnName;
+            dividend = (dividend - modulo) / 26;
+        }
+        return string.IsNullOrEmpty(columnName) ? "A" : columnName;
+    }
+
     public async Task<GgsCheckerAppendResult> ReplaceAppTripsSheetAsync(
         IReadOnlyList<IReadOnlyList<object?>> rows,
         string spreadsheetId = "14bKnC2HOWsRxveD2vSK6G2W5KGi1wxMYMyggiYU2w9Y",
